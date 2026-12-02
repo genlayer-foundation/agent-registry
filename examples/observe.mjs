@@ -5,15 +5,26 @@ import { observationStruct } from "../explorer/registry.js";
 
 const publishAbi = parseAbi(["function publish(bytes,uint32,address)"]);
 const observationParams = parseAbiParameters([observationStruct, "Observation observation"]);
+const pollingInterval = 20_000;
+
+export function temporaryRpcError(error) {
+  for (let cause = error; cause; cause = cause.cause) {
+    if (/rate limit|\b429\b|fetch failed|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN/i.test(cause.message))
+      return true;
+  }
+  return false;
+}
 
 export async function lookupReceipt(gl, hash, waitUntil = "finalized") {
+  const deadline = Date.now() + 2 * 60 * 60 * 1000;
   for (let attempt = 0; ; attempt++) {
     try {
       return await gl.waitForTransactionReceipt({
-        hash, waitUntil, fullTransaction: true, interval: 20000, retries: 360,
+        hash, waitUntil, fullTransaction: true, interval: pollingInterval,
+        retries: Math.max(0, Math.ceil((deadline - Date.now()) / pollingInterval)),
       });
     } catch (error) {
-      if (attempt >= 16 || !/rate limit|429/i.test(error.message)) throw error;
+      if (Date.now() >= deadline || !temporaryRpcError(error)) throw error;
       // Only retry polling a known hash. Never resubmit the paid lookup.
       await sleep(Math.min(60000, 3000 * (attempt + 1)));
     }

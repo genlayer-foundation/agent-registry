@@ -18,7 +18,7 @@ import { baseSepolia } from "viem/chains";
 import { privateKeyToAccount } from "viem/accounts";
 import { attest, claimArgs, claimRequest, identityRequest, visaProof } from "./faucet/proof.mjs";
 import { keyAttestation } from "./tap-sign.mjs";
-import { finalizedLookup, lookupReceipt, observe, reflectsLookup } from "./observe.mjs";
+import { finalizedLookup, lookupReceipt, observe, reflectsLookup, temporaryRpcError } from "./observe.mjs";
 import { clientFor, connect, identityAbi, keyId, linksAbi, parseTokenId } from "../explorer/registry.js";
 
 const help = `Onchain Registry for Visa Agents · testnets only · Node 22+
@@ -126,8 +126,13 @@ async function main() {
       throw Error("GenLayer verification failed: " + hash);
     const verified = finalizedLookup(receipt, c, profile, kid);
     for (let i = 0; i < 180; i++) {
-      result = await status();
-      if (reflectsLookup(result.record, verified))
+      try {
+        result = await status();
+      } catch (error) {
+        if (!temporaryRpcError(error)) throw error;
+        result = null;
+      }
+      if (reflectsLookup(result?.record, verified))
         return print({ transaction: hash, lookup: verified.observation.keyType ? "Listed" : "Unlisted", ...result });
       await sleep(10000);
     }
