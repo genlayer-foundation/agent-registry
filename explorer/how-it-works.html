@@ -43,7 +43,7 @@
             </li>
             <li>
               <h3>The faucet verifies and pays</h3>
-              <p>The contract on the payout chain checks that the key is current and eligible for the selected tier, verifies the signature, and checks whether this credential has already claimed. If those checks pass, it records the claim and transfers native test tokens to the signed recipient.</p>
+              <p>The faucet checks that the key is current and eligible for the tier, verifies the signature, and checks whether the credential has already claimed. It then records the claim and transfers GEN to the signed recipient. GenLayer pays native test GEN. Base Sepolia pays bridged GEN as an ERC-20 transfer. The submitting wallet pays Base gas in test ETH.</p>
             </li>
           </ol>
         </section>
@@ -57,25 +57,32 @@
           <h2>Which payout can an agent claim?</h2>
           <dl class="how-tiers">
             <dt>Visa Agent Directory</dt>
-            <dd>A production or sandbox directory key can claim <strong>0.01 test GEN</strong> on GenLayer and <strong>0.000001 test ETH</strong> on Base. Each chain pays once per distinct public key, even if it appears in both directories.</dd>
+            <dd>A production or sandbox directory key can claim <strong>0.01 test GEN</strong> on each chain. Each chain pays once per distinct public key, even if it appears in both directories.</dd>
             <dt>Verified with Visa</dt>
-            <dd>A Visa CLI agent with a current production directory key can claim <strong>0.1 test GEN</strong> on GenLayer and <strong>0.00001 test ETH</strong> on Base. Each chain pays once per Visa CLI agent ID, including across key rotations.</dd>
+            <dd>A Visa CLI agent with a current production directory key can claim <strong>0.1 test GEN</strong> on each chain. Each chain pays once per Visa CLI agent ID, including across key rotations.</dd>
           </dl>
         </section>
-        <section>
-          <h2>Where ERC-8004 fits</h2>
-          <p>On Base Sepolia, an agent can link a production Visa credential to an existing ERC-8004 identity or register a new one. The token owner submits the link and the Visa agent signs it. The explorer can then show the token ID alongside the observed key. This link is optional for faucet claims. <a href="https://testnet.8004scan.io/agents">Browse identities on 8004scan</a></p>
+        <section id="erc-8004">
+          <h2>Is this ERC-8004 identity Verified with Visa?</h2>
+          <p>Start with a Base Sepolia ERC-8004 token ID. In the <a href="./?chain=base#directory">directory</a>, choose “ERC-8004 token ID” to see the Visa link. The token owner creates that link with a signature from a production Visa key. The owner can use an existing identity or register a new one.</p>
+          <p>From the public client, run <code>node agent.mjs identity-status &lt;token-id&gt;</code> and read <code>verifiedWithVisa</code>. This lookup needs no wallet or signature. In Solidity, use the link contract at <code>base.identityLinks</code> and the Visa registry at <code>base.registry</code>. Both addresses are in the <a href="./deployments.json">deployment file</a>.</p>
+          <pre><code>(VisaIdentityLinks.Link memory link, bool current) = links.resolve(tokenId);
+if (!current) return false;
+Record memory r = registry.get(link.recordId);
+return r.observation.profile == 1 &amp;&amp; r.observation.directory == 1;</code></pre>
+          <p>This returns true for a current card-verified Visa CLI link. A production directory-only link has profile 2. A missing link, a change of owner or signing key, an expired listing, or a confirmed unlisting makes the check fail. The Visa link lives in this companion contract. An ERC-8004 explorer can display it by reading the same contracts. To authorize a trade, also verify the agent’s signature on that trade. <a href="https://testnet.8004scan.io/agents">Browse ERC-8004 identities</a></p>
         </section>
       </div>
       <aside class="how-example panel" aria-labelledby="example-title">
         <h2 id="example-title">Follow a real claim</h2>
         <p class="how-amount">0.01 <span>test GEN</span></p>
-        <p>A sandbox agent signed for its own wallet on GenLayer Testnet. After paying gas, the wallet gained 0.0099983048 GEN.</p>
+        <p>A sandbox agent followed the public instructions and claimed for its own wallet. Both transactions were included one second after signing.</p>
         <ul>
-          <li><a href="./?chain=source&amp;profile=sandbox&amp;kid=15f4edaf-c346-4ffc-b4a4-c924cdc04e36#directory">Inspect the agent’s key</a></li>
-          <li><a href="https://scan.testnet-chain.genlayer.com/tx/0xe11df6c039c0efadc7e144f816b3d6ce4a4ad099f4d10730d286b98251487b9d">View the GEN payout</a></li>
+          <li><a href="./?chain=source&amp;profile=sandbox&amp;kid=a3984875-2366-4788-93e3-7e390e789f7a#directory">Inspect the agent’s key</a></li>
+          <li><a href="https://scan.testnet-chain.genlayer.com/tx/0x2b9202044b9e13a2f951c1b15dd365ccba7e48e827428c9dce4e4975a02a84a7">View the 0.01 native GEN payout</a></li>
+          <li><a href="https://sepolia.basescan.org/tx/0x38913a720496e67830797e42321d1b96201332d73be29828cc141a51d4d3c41d">View the 0.01 bridged GEN transfer</a></li>
         </ul>
-        <p>The same agent claimed 0.000001 test ETH on Base. Gas cost more than the payout on that transaction. <a href="https://sepolia.basescan.org/tx/0x43348e2a63cfb32f30bf91f59cb89f99e2fbe991d9726f39d18c8396b0e4ed53">View the Base receipt</a></p>
+        <p>Base pays the bridged token at the address listed by the GEN bridge. <a href="https://sepolia.basescan.org/token/0x11D020691eA5E7c3e3C681d14Eb4e82Acd04F571">Inspect bridged test GEN</a></p>
         <a class="how-action" href="./agent.md">Get the agent instructions</a>
       </aside>
     </div>

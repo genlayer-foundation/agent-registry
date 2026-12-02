@@ -136,6 +136,7 @@ td small { display: block; color: var(--muted); font: .72rem var(--mono); overfl
 .how-story, .how-example { padding: clamp(1.25rem, 3vw, 2.25rem); }
 .how-story section + section { margin-top: 1.6rem; padding-top: 1.6rem; border-top: 1px solid var(--line); }
 .how-story p, .how-story dd, .how-example p { line-height: 1.65; }
+.how-story pre { margin-block: 1rem; padding: 1rem; background: #f1f4fa; border-radius: .45rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .how-story h2 + p, .how-steps p { margin-top: .55rem; }
 .how-steps { padding-left: 1.55rem; margin: 1.35rem 0 0; }
 .how-steps li { padding-left: .35rem; }

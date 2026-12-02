@@ -1,5 +1,5 @@
 import { isAddress, zeroAddress } from "viem";
-import { connect, keyId, pageSize, parseTokenId, profileName } from "./registry.js";
+import { connect, keyId, pageSize, parseTokenId, profileName, verifiedWithVisa } from "./registry.js";
 
 const el = (id) => document.getElementById(id);
 const set = (id, value) => {
@@ -47,9 +47,10 @@ el("copy-prompt").onclick = async () => {
   }
 };
 
-function showIdentity(dl, link) {
+function showIdentity(dl, link, record) {
   dl.append(node("dt", "ERC-8004 token ID"), node("dd", String(link.tokenId)));
   dl.append(node("dt", "Visa identity link"), node("dd", link.current ? "Current" : "Inactive"));
+  dl.append(node("dt", "Verified with Visa"), node("dd", verifiedWithVisa(link, record) ? "Yes · Visa CLI" : "No current card-verified link"));
   dl.append(node("dt", "Owner at linking"), node("dd", link.owner));
   dl.append(node("dt", "ERC-8004 registry"), node("dd", chain().identityRegistry));
   if (chain().chainId === 84532 && chain().scan) {
@@ -92,7 +93,7 @@ async function showRecord(record, session, ticket, knownLink) {
   try {
     const link = knownLink ?? (await session.identityForRecord(record));
     if (ticket !== detailVersion) return;
-    if (link) showIdentity(dl, link);
+    if (link) showIdentity(dl, link, record);
     else dl.append(node("dt", "ERC-8004 identity"), node("dd", "No link"));
   } catch {
     if (ticket === detailVersion) dl.append(node("dt", "ERC-8004 identity"), node("dd", "Read failed"));
@@ -279,11 +280,11 @@ function showFaucet() {
   const name = el("payout-network").value;
   const source = name === "source";
   const pools = source ? config.source : config;
-  set("directory-rate", "Visa Agent Directory · " + (source ? "0.01 test GEN" : "0.000001 test ETH"));
-  set("verified-rate", "Verified with Visa · " + (source ? "0.1 test GEN" : "0.00001 test ETH"));
+  set("directory-rate", "Visa Agent Directory · " + (source ? "0.01 test GEN" : "0.01 bridged test GEN"));
+  set("verified-rate", "Verified with Visa · " + (source ? "0.1 test GEN" : "0.1 bridged test GEN"));
   set("faucet-address", pools.faucet || "Awaiting deployment");
   set("directory-faucet-address", pools.directoryFaucet || "Awaiting deployment");
-  set("faucet-status", pools.faucet ? (source ? "Test GEN pays for GenLayer transactions." : "Gas can cost more than the small Base payout. Another wallet can submit the signed claim.") : "Awaiting deployment");
+  set("faucet-status", pools.faucet ? (source ? "Test GEN pays for GenLayer transactions." : "The recipient gets bridged GEN. The submitting wallet pays Base gas in test ETH.") : "Awaiting deployment");
   const example = config.sandboxExample;
   const claim = example?.transactions?.[name];
   el("faucet-example").hidden = !claim;

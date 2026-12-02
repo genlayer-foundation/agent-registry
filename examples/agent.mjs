@@ -19,11 +19,12 @@ import { privateKeyToAccount } from "viem/accounts";
 import { attest, claimArgs, claimRequest, identityRequest, visaProof } from "./faucet/proof.mjs";
 import { keyAttestation } from "./tap-sign.mjs";
 import { finalizedLookup, lookupReceipt, observe, reflectsLookup, temporaryRpcError } from "./observe.mjs";
-import { clientFor, connect, identityAbi, keyId, linksAbi, parseTokenId } from "../explorer/registry.js";
+import { clientFor, connect, identityAbi, keyId, linksAbi, parseTokenId, verifiedWithVisa } from "../explorer/registry.js";
 
 const help = `Onchain Registry for Visa Agents · testnets only · Node 22+
   sandbox-register                     Enroll your public key using a Basis Theory test tenant
   status <cli|tap|sandbox> <key-uuid>  Read the Base observation and optional identity link
+  identity-status <token-id>           Read whether a Base ERC-8004 identity has a current card-verified Visa link
   observe <cli|tap|sandbox> <key-uuid> Request GenLayer verification and wait for Base
   challenge <cli|tap|sandbox> <key-id> Recheck Visa even if a listing is current, using any gas wallet
   register "<agent name>"              Mint a Base Sepolia ERC-8004 identity to your wallet
@@ -35,7 +36,7 @@ const help = `Onchain Registry for Visa Agents · testnets only · Node 22+
   claim <recipient> [attestation.json]
   claim-request <tap|sandbox> <recipient>
   claim <tap|sandbox> <recipient> <key-uuid> [attestation.json]
-  REGISTRY_NETWORK=source selects native test GEN on GenLayer. Base Sepolia pays test ETH.
+  REGISTRY_NETWORK=source selects native test GEN. Base Sepolia pays bridged test GEN and uses ETH for gas.
   Set DEMO_WALLET_KEY only in your local environment for transactions.
   CLI signing uses visa-tool or the supplied attest_http_request response.
   TAP signing uses a supplied response or the registered key at TAP_KEY_FILE.
@@ -53,7 +54,7 @@ async function main() {
     chain = name === "base" ? baseSepolia : testnetBradbury;
   if (!net.registry) throw Error("Visa registry awaiting deployment.");
   const linkCommand = ["link", "link-request", "link-call"].includes(cmd);
-  if ((linkCommand || cmd === "register") && (!net.identityRegistry || !net.identityLinks))
+  if ((linkCommand || cmd === "register" || cmd === "identity-status") && (!net.identityRegistry || !net.identityLinks))
     throw Error("ERC-8004 links awaiting deployment on this chain.");
   const client = clientFor(net),
     source = clientFor(c.source);
@@ -90,6 +91,14 @@ async function main() {
   };
   const print = (data) =>
     console.log(JSON.stringify(data, (_, v) => (typeof v === "bigint" ? String(v) : v), 2));
+  if (cmd === "identity-status") {
+    const tokenId = parseTokenId(args[0]);
+    const session = await connect(net);
+    const link = await session.identity(tokenId);
+    const record = link?.current ? await session.record(link.recordId) : null;
+    return print({ chainId: net.chainId, identityRegistry: net.identityRegistry, tokenId, block: session.block.number,
+      verifiedWithVisa: verifiedWithVisa(link, record), link, record });
+  }
   async function signature(request, kid, responseFile, source) {
     if (responseFile) return JSON.parse(await readFile(responseFile));
     if (source === 1) return attest(request);
@@ -240,10 +249,19 @@ async function main() {
       "event Claimed(bytes32 indexed agentHash,address indexed recipient,bytes32 indexed recordId,uint256 amount)",
     ]);
     credential();
-    const [registry, amount, balance] = await Promise.all([
-      view(address, abi, "registry"), view(address, abi, "drip"), client.getBalance({ address }),
+    const tokenAbi = parseAbi([
+      "function payoutToken() view returns (address)", "function balanceOf(address) view returns (uint256)",
+      "event Transfer(address indexed from,address indexed to,uint256 value)",
+    ]);
+    const token = net.payoutToken;
+    if (name === "base" && (!token || token === zeroAddress)) throw Error("The Base GEN payout token is missing.");
+    const [registry, amount, balance, asset] = await Promise.all([
+      view(address, abi, "registry"), view(address, abi, "drip"),
+      token ? view(token, tokenAbi, "balanceOf", [address]) : client.getBalance({ address }),
+      token ? view(address, tokenAbi, "payoutToken") : zeroAddress,
     ]);
     if (getAddress(registry) !== getAddress(net.registry)) throw Error("Faucet uses a different registry.");
+    if (token && getAddress(asset) !== getAddress(token)) throw Error("Faucet uses a different payout token.");
     if (balance < amount) throw Error("The selected faucet needs more test funds.");
     if (directory) {
       const { record } = await connect(net);
@@ -270,7 +288,15 @@ async function main() {
         log.args.recordId === keyId(profile || 1, params[0]),
     );
     if (!paid) throw Error("Missing matching payout event in " + receipt.transactionHash);
-    return print({ chainId: net.chainId, recipient, amountWei: paid.args.amount, transaction: receipt.transactionHash });
+    if (token) {
+      const transferred = parseEventLogs({ abi: tokenAbi, eventName: "Transfer", logs: receipt.logs }).some(
+        (log) => getAddress(log.address) === getAddress(token) && log.args.from === getAddress(address)
+          && log.args.to === recipient && log.args.value === paid.args.amount,
+      );
+      if (!transferred) throw Error("Missing GEN transfer in " + receipt.transactionHash);
+    }
+    return print({ chainId: net.chainId, recipient, asset: "GEN", token: token || null,
+      amountWei: paid.args.amount, transaction: receipt.transactionHash });
   }
   throw Error(help);
 }

@@ -111,12 +111,19 @@ try {
   await g.send(g.c.registry, source, "setVerifier", [ghost, true]);
   await b.send(b.c.registry, mirror, "setVerifier", [ghost, true]);
   await g.send(g.c.registry, source, "setMirror", [84532, b.c.registry]);
-  const drip = parseEther("0.00001");
-  const f = await b.deploy(faucet, [b.c.registry, drip, zeroAddress], 10n * drip);
+  const drip = parseEther("0.1");
+  const gen = await artifact("GenTokenFixture", "GenTokenFixture");
+  b.c.payoutToken = await b.deploy(gen, [parseEther("100")]);
+  const f = await b.deploy(faucet, [b.c.registry, drip, zeroAddress, b.c.payoutToken]);
   const small = drip / 10n;
-  const directoryPool = await b.deploy(directoryFaucet, [b.c.registry, small, zeroAddress], 10n * small);
-  g.c.faucet = await g.deploy(faucet, [g.c.registry, parseEther("0.1"), zeroAddress], parseEther("1"));
-  g.c.directoryFaucet = await g.deploy(directoryFaucet, [g.c.registry, parseEther("0.01"), zeroAddress], parseEther("0.1"));
+  const directoryPool = await b.deploy(directoryFaucet, [b.c.registry, small, zeroAddress, b.c.payoutToken]);
+  await b.send(b.c.payoutToken, gen, "transfer", [f, 10n * drip]);
+  await b.send(b.c.payoutToken, gen, "transfer", [directoryPool, 10n * small]);
+  const genBalance = (who, blockNumber) => b.reader.readContract({
+    address: b.c.payoutToken, abi: gen.abi, functionName: "balanceOf", args: [who], blockNumber,
+  });
+  g.c.faucet = await g.deploy(faucet, [g.c.registry, drip, zeroAddress, zeroAddress], 10n * drip);
+  g.c.directoryFaucet = await g.deploy(directoryFaucet, [g.c.registry, small, zeroAddress, zeroAddress], 10n * small);
   const kid = "11111111-2222-4333-8444-555555555555";
   const { publicKey, privateKey } = generateKeyPairSync("ed25519");
   const jwk = publicKey.export({ format: "jwk" });
@@ -314,10 +321,10 @@ try {
   await assert.rejects(sendSmall(smallClaim(2, true)), /invalid signature/);
   await assert.rejects(sendSmall(smallClaim(3, false)), /invalid signature/);
   const beforeSmall = await b.reader.request({ method: "evm_snapshot" });
-  const starting = await b.reader.getBalance({ address: owner });
+  const starting = await genBalance(owner);
   const smallReceipt = await sendSmall(smallClaim(3, true));
   assert.equal(
-    await b.reader.getBalance({ address: owner, blockNumber: smallReceipt.blockNumber }),
+    await genBalance(owner, smallReceipt.blockNumber),
     starting + small,
   );
   await assert.rejects(sendSmall(smallClaim(2, false)), /already claimed/);
@@ -346,7 +353,7 @@ try {
   const path = await b.call(f, faucet, "claimPath");
   const recipient = b.accounts[5];
   const request = claimRequest("https://" + authority + path, recipient);
-  const before = await b.reader.getBalance({ address: recipient });
+  const before = await genBalance(recipient);
   const attestation = keyAttestation(request, kid, privateKey);
   const args = claimArgs(request, recipient, attestation);
   const relayer = b.accounts[7];
@@ -362,12 +369,12 @@ try {
   const checked = await simulate(args);
   const paid = await b.receipt(await b.writer.writeContract(checked.request));
   assert.equal(
-    await b.reader.getBalance({ address: recipient, blockNumber: paid.blockNumber }),
+    await genBalance(recipient, paid.blockNumber),
     before + drip,
   );
   await assert.rejects(simulate(args), /already claimed/);
   console.log(
-    "Faucet contract verified Ed25519 and paid 0.00001 local ETH from an unrelated relayer's transaction.",
+    "Faucet contract verified Ed25519 and transferred 0.1 GEN from an unrelated relayer's transaction.",
     "Gas used:",
     String(paid.gasUsed),
     "Transaction:",
@@ -406,6 +413,12 @@ try {
     assert.notEqual(firstIdentity.tokenId, registered.tokenId);
     const id = String(registered.tokenId),
       signed = resolve(tmp, "attestation.json");
+    assert.equal(invoke("identity-status", id).verifiedWithVisa, false);
+    const cardId = String(firstIdentity.tokenId);
+    const cardRequest = invoke("link-request", "cli", cardId);
+    await writeFile(signed, JSON.stringify(keyAttestation(cardRequest, kid, privateKey)));
+    invoke("link", "cli", cardId, kid, signed);
+    assert.equal(invoke("identity-status", cardId).verifiedWithVisa, true);
     const linkRequest = invoke("link-request", "tap", id);
     await writeFile(signed, JSON.stringify(keyAttestation(linkRequest, tapKid, tap.privateKey)));
     const prepared = invoke("link-call", "tap", id, tapKid, signed);
@@ -415,6 +428,7 @@ try {
     assert.ok(prepared.data.startsWith("0x") && prepared.data.length > 10);
     assert.equal(invoke("link", "tap", id, tapKid, signed).identity.current, true);
     assert.equal(invoke("status", "tap", tapKid).identity.tokenId, id);
+    assert.equal(invoke("identity-status", id).verifiedWithVisa, false);
     const payout = invoke("claim-request", recipient);
     await writeFile(signed, JSON.stringify(keyAttestation(payout, kid, privateKey)));
     const payoutResult = invoke("claim", recipient, signed);

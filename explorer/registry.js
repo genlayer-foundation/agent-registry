@@ -43,6 +43,9 @@ export function parseTokenId(input) {
 }
 
 export const pageSize = 10;
+export function verifiedWithVisa(link, record) {
+  return Boolean(link?.current && record?.current && record.observation.profile === 1 && record.observation.directory === 1);
+}
 export const profileName = (profile) =>
   ({
     1: "Visa CLI registry",

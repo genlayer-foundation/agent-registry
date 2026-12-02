@@ -6,6 +6,7 @@ import {IMailbox} from "../src/Hyperlane.sol";
 import {VisaSignedAction} from "../src/VisaSignedAction.sol";
 import {VisaAgentFaucet, VisaFaucet} from "../src/VisaAgentFaucet.sol";
 import {Vm} from "./AgentRegistry.t.sol";
+import {GenTokenFixture} from "./GenTokenFixture.sol";
 
 interface FaucetVm is Vm {
     function etch(address target, bytes calldata code) external;
@@ -28,7 +29,7 @@ contract VisaAgentFaucetTest {
         vm.warp(1000);
         registry = new GenLayerAgentRegistry(address(this), 100, IMailbox(address(0)));
         registry.setVerifier(address(this), true);
-        VisaAgentFaucet implementation = new VisaAgentFaucet(registry, 10, VisaFaucet(payable(address(0))));
+        VisaAgentFaucet implementation = new VisaAgentFaucet(registry, 10, VisaFaucet(payable(address(0))), address(0));
         faucet = VisaAgentFaucet(payable(address(0xFACE)));
         vm.etch(address(faucet), address(implementation).code);
         vm.deal(address(faucet), 100);
@@ -58,13 +59,26 @@ contract VisaAgentFaucetTest {
     }
 
     function testReplacementSeesPriorClaim() external {
-        VisaAgentFaucet replacement = new VisaAgentFaucet(registry, 10, faucet);
+        VisaAgentFaucet replacement = new VisaAgentFaucet(registry, 10, faucet, address(0));
         bytes32 subject = keccak256(bytes("agent"));
         require(!replacement.claimed(subject));
         faucet.claim(KID, TO, proof());
         require(replacement.claimed(subject));
         vm.expectRevert("already claimed");
         replacement.claim(KID, TO, proof());
+    }
+
+    function testTokenPayoutChecksFundingAndAllowsRetry() external {
+        GenTokenFixture token = new GenTokenFixture(10);
+        VisaAgentFaucet implementation =
+            new VisaAgentFaucet(registry, 10, VisaFaucet(payable(address(0))), address(token));
+        vm.etch(address(faucet), address(implementation).code);
+        (bool paid,) = address(faucet).call(abi.encodeCall(faucet.claim, (KID, TO, proof())));
+        require(!paid && !faucet.claimed(keccak256("agent")));
+        uint256 nativeBefore = TO.balance;
+        token.transfer(address(faucet), 10);
+        faucet.claim(KID, TO, proof());
+        require(token.balanceOf(TO) == 10 && TO.balance == nativeBefore && faucet.claimed(keccak256("agent")));
     }
 
     function testRecipientAndDomainAreSigned() external {

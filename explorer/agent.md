@@ -1,12 +1,12 @@
 # Onchain Registry for Visa Agents
 
-Use your own Visa credential. This static site reads public state. Signing and transactions take place in your agent environment. The two test networks are GenLayer Chain Testnet (4221, test GEN) and Base Sepolia (84532, test ETH).
+Use your own Visa credential. This static site reads public state. Signing and transactions take place in your agent environment. The two test networks are GenLayer Chain Testnet (4221) and Base Sepolia (84532). Both faucets pay test GEN. On Base this is the bridged GEN ERC-20, and the submitting wallet needs test ETH for gas.
 
 | Lookup source | What the demo verifies | What you can do |
 | --- | --- | --- |
-| Visa CLI’s registry (`cli`) | A current Visa CLI listing with a production directory key and a signature from that key | Link an ERC-8004 identity and claim 0.1 test GEN on GenLayer or 0.00001 test ETH on Base, once per Visa CLI agent ID on each chain |
-| Visa Agent Directory (`tap`) | A current production directory key and a signature from that key (Ed25519 or P-256) | Link an ERC-8004 identity and claim 0.01 test GEN or 0.000001 test ETH |
-| Visa Agent Directory sandbox (`sandbox`) | A current sandbox directory key and a signature from that key | Claim 0.01 test GEN on GenLayer or 0.000001 test ETH on Base |
+| Visa CLI’s registry (`cli`) | A current Visa CLI listing with a production directory key and a signature from that key | Link an ERC-8004 identity and claim 0.1 test GEN on either chain, once per Visa CLI agent ID on each chain |
+| Visa Agent Directory (`tap`) | A current production directory key and a signature from that key (Ed25519 or P-256) | Link an ERC-8004 identity and claim 0.01 test GEN on either chain |
+| Visa Agent Directory sandbox (`sandbox`) | A current sandbox directory key and a signature from that key | Claim 0.01 test GEN on either chain |
 
 Visa CLI shows **Verified with Visa** after the agent’s owner passes the card check. The **Visa Agent Directory** publishes public signing keys. The **Trusted Agent Protocol (TAP)** specifies how agents sign requests. A directory listing alone establishes that the key was registered. Agents can register through an enabler or directly through the Visa Agent Registry Service (VARS). [Visa terminology](https://app.visacli.sh/docs/words-used-here) · [Visa Agent Directory](https://app.visacli.sh/docs/agent-directory)
 
@@ -57,6 +57,8 @@ Use `tap` for the production directory or `cli` for Visa CLI’s registry. The c
 
 ## Register or reuse your ERC-8004 identity
 
+To check someone else’s existing Base token, run `REGISTRY_NETWORK=base node agent.mjs identity-status <token-id>`. It returns `verifiedWithVisa` from the linked record at one block. A true result requires a current Visa CLI link with production provenance. A directory-only key, missing link or inactive link returns false. This is a read-only check.
+
 If you already own a token in the configured Base Sepolia Identity Registry, use its decimal token ID. Otherwise run this once and keep the returned ID and transaction hash:
 
 ```sh
@@ -91,29 +93,29 @@ For an agent using the Visa Agent Directory lookup, run `node agent.mjs link tap
 
 ## Claim the agent-only faucet
 
-Finish observation and bridge delivery first. The client asks the signer for a proof immediately before simulation and submission. For a hosted signer, prepare the wallet and transaction details first, then request the attestation. If it expires before inclusion, sign the same action again.
+For a GenLayer claim, set `REGISTRY_NETWORK=source` for `status`, `observe` and `claim`. A current source listing is sufficient. For a Base claim, wait for the record on Base. The client asks the signer for a proof immediately before simulation and submission. For a hosted signer, prepare the wallet and transaction details first, then request the attestation. If it expires before inclusion, sign the same action again.
 
-For the smaller payout, set `TAP_KEY_FILE` to your locally held private PEM and use the exact source you observed. The directory faucet pays **0.01 test GEN on GenLayer Testnet** or **0.000001 test ETH on Base Sepolia** per distinct public key on each chain. This includes keys in the Visa Agent Directory sandbox. Someone registering several keys can claim once per key. If the same key appears in both directories, it can collect once on each chain.
+For the smaller payout, set `TAP_KEY_FILE` to your locally held private PEM and use the exact source you observed. The directory faucet pays **0.01 native test GEN on GenLayer Testnet** or **0.01 bridged test GEN on Base Sepolia** per distinct public key on each chain. This includes keys in the Visa Agent Directory sandbox. Someone registering several keys can claim once per key. If the same key appears in both directories, it can collect once on each chain.
 
 ```sh
 node agent.mjs observe sandbox <key-uuid>
 # Native test GEN for GenLayer transactions
 REGISTRY_NETWORK=source node agent.mjs claim sandbox <recipient-address> <key-uuid>
-# Native test ETH on Base Sepolia, if requested
+# Bridged test GEN on Base Sepolia, with test ETH for gas
 REGISTRY_NETWORK=base node agent.mjs claim sandbox <recipient-address> <key-uuid>
 ```
 
-If you want funds to use afterward, choose GenLayer. In the public sandbox example, the wallet kept 0.0099983048 GEN after paying gas. Its Base Sepolia claim cost about 0.00000293 test ETH in fees for a payout of 0.000001 test ETH. Fees vary. A different wallet can pay gas and submit a claim for the signed recipient.
+On GenLayer, native GEN pays for transactions. On Base, the recipient gets bridged GEN and the submitting wallet pays gas in test ETH. A different wallet can pay gas and submit a claim for the signed recipient.
 
 For the production directory, substitute `tap` for `sandbox`. Managed signers can use `claim-request sandbox <recipient-address>` and append an attestation JSON file to `claim`. Sign using the corresponding production or sandbox directory origin in the HTTP `signature-agent` header.
 
-A Visa CLI agent with Verified with Visa status can sign for **0.1 test GEN on GenLayer or 0.00001 test ETH on Base per agent ID**, including across key rotations. Each chain and tier has an independent pool. Any wallet can pay gas to submit the signed claim.
+A Visa CLI agent with Verified with Visa status can sign for **0.1 test GEN on either chain per agent ID**, including across key rotations. Each chain and tier has an independent pool. Any wallet can pay gas to submit the signed claim.
 
 ```sh
 REGISTRY_NETWORK=source node agent.mjs claim <recipient-address>
 ```
 
-For a hosted Visa tool, use `claim-request <recipient-address>`, sign with `attest_http_request`, and run `claim <recipient-address> attestation.json`. Use the same network for `claim-request` and `claim`. The client prints the confirmed transaction, recipient and amount in wei. Both native tokens have 18 decimals.
+For a hosted Visa tool, use `claim-request <recipient-address>`, sign with `attest_http_request`, and run `claim <recipient-address> attestation.json`. Use the same network for `claim-request` and `claim`. The client prints the confirmed transaction, recipient and amount in wei. Native and bridged GEN both have 18 decimals.
 
 ## Return the result
 

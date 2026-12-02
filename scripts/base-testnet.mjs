@@ -195,6 +195,37 @@ async function setVerifier(name, address, verifier, allowed) {
   console.log(name, address, allowed ? "enabled" : "retired", verifier, hash);
 }
 
+function previousPool(name, tier) {
+  const previous = config.previous?.[name];
+  if ((previous?.payoutToken || zeroAddress).toLowerCase() !== (config[name].payoutToken || zeroAddress).toLowerCase())
+    return zeroAddress;
+  return previous?.[tier] || zeroAddress;
+}
+
+async function deployBasePool(field, contract, drip) {
+  const token = config.base.payoutToken;
+  if (getAddress(token) !== getAddress("0x11D020691eA5E7c3e3C681d14Eb4e82Acd04F571"))
+    throw Error("Expected the Base Sepolia bridged GEN token.");
+  await deploy("base", field, contract, [config.base.registry, drip, previousPool("base", field), token]);
+  const pool = config[field];
+  const asset = await client.base.readContract({
+    address: pool, abi: parseAbi(["function payoutToken() view returns (address)"]), functionName: "payoutToken",
+  });
+  if (asset !== getAddress(token)) throw Error("Unexpected Base faucet payout token.");
+  // An older ledger may contain the same contract name for a retired pool.
+  const creation = progress[contract] && await receipt("base", progress[contract]);
+  return { pool, token, drip, isNew: creation?.contractAddress?.toLowerCase() === pool.toLowerCase() };
+}
+
+async function fundBasePool({ pool, token, drip, isNew }) {
+  if (!isNew) return;
+  const hash = await once("fund:" + pool, () => wallet.base.writeContract({
+    address: token, abi: parseAbi(["function transfer(address,uint256) returns (bool)"]),
+    functionName: "transfer", args: [pool, 10n * drip],
+  }));
+  await receipt("base", hash);
+}
+
 async function switchVerifiers() {
   for (const name of ["source", "base"]) {
     const address = config[name].registry;
@@ -209,7 +240,7 @@ async function switchVerifiers() {
         const pool = (name === "source" ? config.source : config)[tier];
         const read = (functionName) => client[name].readContract({ address: pool, abi, functionName });
         const [previous, registry] = await Promise.all([read("previousPool"), read("registry")]);
-        if (previous !== getAddress(config.previous[name][tier]) || registry !== getAddress(address))
+        if (previous !== getAddress(previousPool(name, tier)) || registry !== getAddress(address))
           throw Error("Replacement pool points to the wrong registry or claim history.");
       }
       for (const field of ["verifier", "sandboxVerifier"])
@@ -257,30 +288,19 @@ if (mode === "deploy") {
       await deploy(name, "identityLinks", "VisaIdentityLinks", [chain.registry, chain.identityRegistry]);
     }
   }
-  // 10 claims of 0.00001 Base Sepolia ETH each.
-  await deploy(
-    "base",
-    "faucet",
-    "VisaAgentFaucet",
-    [config.base.registry, parseEther("0.00001"), config.previous?.base.faucet || zeroAddress],
-    parseEther("0.0001"),
-  );
-  await deploy(
-    "base",
-    "directoryFaucet",
-    "VisaDirectoryFaucet",
-    [config.base.registry, parseEther("0.000001"), config.previous?.base.directoryFaucet || zeroAddress],
-    parseEther("0.00001"),
-  );
+  const cardPool = await deployBasePool("faucet", "VisaAgentFaucet", parseEther("0.1"));
+  const directoryPool = await deployBasePool("directoryFaucet", "VisaDirectoryFaucet", parseEther("0.01"));
+  await fundBasePool(cardPool);
+  await fundBasePool(directoryPool);
   // Ten native test GEN payouts per tier, independent of the Base Sepolia balances.
   await deploy(
     "source", "faucet", "VisaAgentFaucet",
-    [config.source.registry, parseEther("0.1"), config.previous?.source.faucet || zeroAddress],
+    [config.source.registry, parseEther("0.1"), previousPool("source", "faucet"), zeroAddress],
     parseEther("1"),
   );
   await deploy(
     "source", "directoryFaucet", "VisaDirectoryFaucet",
-    [config.source.registry, parseEther("0.01"), config.previous?.source.directoryFaucet || zeroAddress],
+    [config.source.registry, parseEther("0.01"), previousPool("source", "directoryFaucet"), zeroAddress],
     parseEther("0.1"),
   );
   await finalizeVerifier("verifier", production);
