@@ -27,6 +27,7 @@ abstract contract AgentRegistry {
     uint64 public immutable maxAge;
     mapping(address => bool) public allowedVerifier;
     mapping(bytes32 => Record) internal records;
+    bytes32[] public recordIds;
 
     event VerifierChanged(address indexed verifier, bool allowed);
     event Updated(bytes32 indexed id, uint64 revision, address indexed verifier);
@@ -54,6 +55,10 @@ abstract contract AgentRegistry {
 
     function get(bytes32 id) external view returns (Record memory) {
         return records[id];
+    }
+
+    function recordCount() external view returns (uint256) {
+        return recordIds.length;
     }
 
     function isCurrent(bytes32 id) external view returns (bool) {
@@ -97,6 +102,7 @@ contract GenLayerAgentRegistry is AgentRegistry {
             o.observedAt > r.observation.observedAt
                 || (o.observedAt == r.observation.observedAt && o.keyType == 0 && r.observation.keyType != 0)
         ) {
+            if (r.revision == 0) recordIds.push(id);
             ++r.revision;
             r.verifier = msg.sender;
             r.observation = o;
@@ -167,7 +173,20 @@ contract RemoteAgentRegistry is AgentRegistry, IMessageRecipient {
         require(allowedVerifier[r.verifier], "unknown verifier");
         bytes32 id = keyId(r.observation.profile, r.observation.kid);
         if (r.revision <= records[id].revision) return;
+        if (records[id].revision == 0) recordIds.push(id);
         records[id] = r;
         emit Updated(id, r.revision, r.verifier);
+    }
+}
+
+/// Use on routes whose validator set differs from the destination mailbox default.
+contract RemoteAgentRegistryWithISM is RemoteAgentRegistry {
+    address public immutable interchainSecurityModule;
+
+    constructor(address admin_, uint64 maxAge_, address mailbox_, uint32 domain_, address registry_, address ism_)
+        RemoteAgentRegistry(admin_, maxAge_, mailbox_, domain_, registry_)
+    {
+        require(ism_.code.length != 0, "missing security module");
+        interchainSecurityModule = ism_;
     }
 }

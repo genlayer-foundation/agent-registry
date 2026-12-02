@@ -1,0 +1,21 @@
+{
+  "source": {
+    "name": "GenLayer Testnet",
+    "chainId": 4221,
+    "rpc": "https://rpc.testnet-chain.genlayer.com",
+    "scan": "https://scan.testnet-chain.genlayer.com",
+    "registry": null,
+    "mailbox": "0x6Ee210B4c78D03cE422da56ccfA7f89e7bCfDc38"
+  },
+  "base": {
+    "name": "Base Sepolia",
+    "chainId": 84532,
+    "rpc": "https://sepolia.base.org",
+    "scan": "https://sepolia.basescan.org",
+    "registry": null,
+    "mailbox": "0x6966b0E55883d49BFB24539356a2f8A673E02039",
+    "ism": "0x20952b72Cc55c6e16C90D29C9AACBD03eeF56C64"
+  },
+  "verifier": null,
+  "faucet": null
+}

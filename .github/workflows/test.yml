@@ -27,3 +27,13 @@ jobs:
       - run: python -m pip install -r verifier/requirements.txt
       - run: genvm-lint check visa_verifier.py && python -m pytest -q tests
         working-directory: verifier
+      - uses: foundry-rs/foundry-toolchain@v1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: forge build && npm run build:explorer
+      - run: npm run test:demo
+        env:
+          PYTHON: python

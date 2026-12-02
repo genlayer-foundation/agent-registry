@@ -87,3 +87,38 @@ python -m pytest -q tests
 ```
 
 The Solidity tests simulate both mailboxes and delivery ordering. The GenLayer direct-mode tests exercise the verifier with controlled HTTP responses, validator agreement and the exact callback ABI.
+
+## Base Sepolia explorer and example faucet
+
+The explorer lists the lookup IDs observed by **each selected registry**. It reads a page at one block, including the registry's own freshness decision. A CLI key can appear under two lookup IDs. You can search directly by key ID and profile, or find all stored observations that currently name a given Visa CLI agent ID. A negative observation clears the agent ID for that lookup. A key that only exists on GenLayer will be missing from the Base list until a message reaches Base.
+
+From a checkout with the Python environment above, Node 22+ and Foundry:
+
+```sh
+npm ci --ignore-scripts
+forge build
+npm run demo
+```
+
+Open the loopback URL printed by the demo. This starts two local Anvil nodes, runs the GenLayer contract in direct mode, and delivers its encoded callback through fixture mailboxes. The demo uses a temporary Ed25519 key for a Visa-shaped listing and pays a local faucet claim. Stop it with Ctrl+C. Use `npm run test:demo` for the same flow without the UI, or `npm run demo -- --live-sample` to also fetch a production Visa listing and verify its bytes on the local destination. The live sample is a public lookup only.
+
+### Public testnet run
+
+Bradbury uses GenLayer Chain Testnet, chain and Hyperlane domain 4221. Base Sepolia uses 84532. [Deployment settings](deployments/testnet.json) record the RPCs, mailboxes and GenLayer-specific Base security module. The Base deployment uses `RemoteAgentRegistryWithISM` so Hyperlane can authenticate this origin. The ordinary `RemoteAgentRegistry` continues to use its mailbox default for other destinations.
+
+1. Fund a testnet deployer with test GEN on GenLayer Chain Testnet and test ETH on Base Sepolia. On macOS, `.venv/bin/python scripts/testnet-account.py create` creates a project-specific Keychain item and prints the address. Elsewhere, supply a test-only signer via `REGISTRY_DEPLOYER_KEY` in your process environment. Keep private keys out of deployment files.
+2. Run `npm run base -- check <address>` for a read-only domain and balance check. Run `.venv/bin/python scripts/testnet-account.py base deploy` (or `npm run base -- deploy` with the environment signer). It deploys the canonical registry, Bradbury verifier, Base mirror and faucet, enables the verifier on both chains and sets the Base route. Both registries use a 24-hour freshness window. The faucet receives 0.0001 Base Sepolia ETH for ten payouts. It uses the project signer as issuer by default. Set `FAUCET_ISSUER_ADDRESS` before deployment to designate a separate sponsor.
+3. Run `.venv/bin/python scripts/testnet-account.py base verify <Visa-CLI-key-UUID>` or `npm run base -- verify <Visa-CLI-key-UUID>`. The runner reads the current Visa key, requests a Bradbury verification, waits for finalization and the Hyperlane delivery, and compares the Base record with Visa. It prints transaction and message IDs. The recorded testnet route quoted zero at initial validation. A nonzero relay budget can be attached with `RELAY_BUDGET_WEI`. If dispatch is deferred, quote and relay the stored record as described above. Run one deploy/verification process at a time. Interrupted runs reuse the recorded transaction hashes in `deployments/.testnet-progress.json`.
+4. Run `npm run explorer` to view the addresses saved by deployment. `npm run build:explorer` produces a static site in `dist/`. The standalone explorer needs public read RPCs and the public deployment file only.
+
+### Claim test ETH
+
+The example pays **0.00001 Base Sepolia ETH once per Visa CLI agent ID**. An agent needs a current production Visa CLI record on the Base mirror under its **directory UUID**. Verify that UUID first. The operator serves `npm run faucet` on loopback behind the exact HTTPS origin set in `FAUCET_ORIGIN`, using the funded issuer in `FAUCET_ISSUER_KEY` (or `.venv/bin/python scripts/testnet-account.py faucet` when the Keychain account is the issuer). The application trusts this issuer to verify the Visa CLI HTTP signature. The contract rechecks the key, agent, provenance, freshness and deadline when it pays.
+
+With a connected Visa CLI agent, run:
+
+```sh
+node examples/faucet/claim.mjs https://YOUR-ORIGIN/faucets/84532/LOWERCASE-FAUCET-ADDRESS/claims 0xRECIPIENT
+```
+
+The client asks `visa-tool attest_http_request` to sign a JSON POST containing the recipient. The signed target includes the chain and faucet address. The issuer verifies that signature against the mirrored Ed25519 key and sponsors the on-chain claim. The contract uses the stable agent ID for its one-time limit, including after a key rotation. [Visa CLI request signing](https://app.visacli.sh/docs/sign-requests-as-an-agent)

@@ -149,6 +149,7 @@ contract AgentRegistryTest {
         deliver(early);
         deliver(later);
         require(target.get(id).revision == 2 && !target.isCurrent(id));
+        require(target.recordCount() == 1 && target.recordIds(0) == id);
         publish(BRADBURY, START + 1, true, 0, 0);
         require(source.get(id).revision == 2 && !source.isCurrent(id));
         source.setVerifier(BRADBURY, false);

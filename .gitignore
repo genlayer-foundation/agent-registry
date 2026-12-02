@@ -6,3 +6,7 @@
 __pycache__/
 .pytest_cache/
 .env
+/node_modules/
+/dist/
+/deployments/local.json
+/deployments/.testnet-progress.json*

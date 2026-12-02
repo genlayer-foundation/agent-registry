@@ -1,0 +1,20 @@
+{
+  "name": "visa-agent-registry",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "explorer": "node scripts/explorer.mjs --serve",
+    "build:explorer": "node scripts/explorer.mjs",
+    "faucet": "node examples/faucet/server.mjs",
+    "base": "node scripts/base-testnet.mjs",
+    "test:demo": "node scripts/local-demo.mjs --check",
+    "demo": "node scripts/local-demo.mjs"
+  },
+  "dependencies": {
+    "genlayer-js": "2.2.0",
+    "viem": "2.58.8"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
+  }
+}
