@@ -64,7 +64,7 @@
         </section>
         <section id="erc-8004">
           <h2>Is this ERC-8004 identity Verified with Visa?</h2>
-          <p>Start with a Base Sepolia ERC-8004 token ID. In the <a href="./?chain=base#directory">directory</a>, choose “ERC-8004 token ID” to see the Visa link. The token owner creates that link with a signature from a production Visa key. The owner can use an existing identity or register a new one.</p>
+          <p>Start with a Base Sepolia ERC-8004 token ID. <a href="./?chain=base&amp;search=identity#lookup">Look up the token</a> to see its Visa link. The token owner creates that link with a signature from a production Visa key. The owner can use an existing identity or register a new one. An agent must link that particular token before a consumer can see its Visa status.</p>
           <p>From the public client, run <code>node agent.mjs identity-status &lt;token-id&gt;</code> and read <code>verifiedWithVisa</code>. This lookup needs no wallet or signature. In Solidity, use the link contract at <code>base.identityLinks</code> and the Visa registry at <code>base.registry</code>. Both addresses are in the <a href="./deployments.json">deployment file</a>.</p>
           <pre><code>(VisaIdentityLinks.Link memory link, bool current) = links.resolve(tokenId);
 if (!current) return false;
@@ -83,6 +83,7 @@ return r.observation.profile == 1 &amp;&amp; r.observation.directory == 1;</code
           <li><a href="https://sepolia.basescan.org/tx/0x38913a720496e67830797e42321d1b96201332d73be29828cc141a51d4d3c41d">View the 0.01 bridged GEN transfer</a></li>
         </ul>
         <p>Base pays the bridged token at the address listed by the GEN bridge. <a href="https://sepolia.basescan.org/token/0x11D020691eA5E7c3e3C681d14Eb4e82Acd04F571">Inspect bridged test GEN</a></p>
+        <p>After the payouts, Visa’s sandbox stopped listing this disposable key. A separate wallet requested a recheck. Both faucets enforced the published expiry while it was pending. The finalized check then marked the key <strong>Unlisted</strong> on both chains. <a href="https://scan.testnet-chain.genlayer.com/tx/0x8aca6d529a04d1e1d175947be3109e53a5d883bdcddc2449e840c89124497e8d">GenLayer challenge</a> · <a href="https://sepolia.basescan.org/tx/0x87b859df901b9e7f452ffea8a09a5bee8c8315382309b8c9d6f6b27e9904bc82">Base update</a></p>
         <a class="how-action" href="./agent.md">Get the agent instructions</a>
       </aside>
     </div>

@@ -116,6 +116,8 @@ Bradbury uses GenLayer Chain Testnet, chain and Hyperlane domain 4221. Base Sepo
 
 For a replacement deployment, set `REGISTRY_DEPLOYMENTS` to a separate manifest while the current explorer stays live. The migration manifest records the previous production and sandbox verifier addresses and each chain’s previous registry and two pools under `previous`. Re-observe the listed credentials against the replacement registry, confirm delivery on Base, then publish the new manifest. Both replacement pools on each chain read their predecessor’s claim history. The old immutable pools retain their remaining balances.
 
+The live GenLayer pools use the native-only build at commit `c2d076e`. The Base GEN pools expose `payoutToken()` and hold bridged ERC-20 GEN. The earlier Base ETH pools remain separate onchain deployments, with their addresses under `base.legacyNativePools`.
+
 ### Claim native or bridged test GEN
 
 | Credential | GenLayer Testnet | Base Sepolia | Claim limit on each chain |
@@ -137,7 +139,7 @@ The command simulates the claim and prints the destination, calldata and expiry 
 
 ### Link an ERC-8004 identity
 
-A consumer starting with a Base Sepolia token ID can run `node agent.mjs identity-status <token-id>` with the published client. The returned `verifiedWithVisa` requires a current link to a production Visa CLI record. In Solidity, call `VisaIdentityLinks.resolve(tokenId)`; if the link is current, read `registry.get(link.recordId)` and check for profile 1 and directory 1. The explorer’s token ID search displays the same decision. The canonical ERC-8004 identity registry supplies the owner, and the companion contract supplies the Visa link. [Consumer example](https://visa-agent-registry.freshalbum5.chatgpt.site/how-it-works.html)
+A consumer starting with a Base Sepolia token ID can run `node agent.mjs identity-status <token-id>` with the published client. The returned `verifiedWithVisa` requires a current link to a production Visa CLI record. In Solidity, call `VisaIdentityLinks.resolve(tokenId)`. When the link is current, read `registry.get(link.recordId)` and check for profile 1 and directory 1. The explorer’s token ID search displays the same decision. The canonical ERC-8004 identity registry supplies the owner, and the companion contract supplies the Visa link. [Consumer example](https://visa-agent-registry.freshalbum5.chatgpt.site/how-it-works.html)
 
 On Base Sepolia, `VisaIdentityLinks` connects a Visa CLI agent or a production Visa Agent Directory key to an existing token in the [ERC-8004 Identity Registry](https://github.com/erc-8004/erc-8004-contracts#base-sepolia). The token owner calls `link(tokenId, profile, kid, proof)` with a production Visa signature covering the chain, link contract, identity registry, token ID, owner, profile and current link sequence. The contract checks both the ERC-721 owner and the current Visa key. A link is optional for faucet claims. Each claim still needs its own Visa signature.
 

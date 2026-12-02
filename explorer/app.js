@@ -145,6 +145,8 @@ async function refresh() {
     set("page", pages ? page + 1 + " / " + pages : "0 / 0");
     el("prev").disabled = page === 0;
     el("next").disabled = page + 1 >= pages;
+    const headings = el("records").closest("table").tHead.rows[0].cells;
+    const labels = Array.from(headings).filter((heading) => !heading.hidden).map((heading) => heading.textContent);
     for (const record of result.rows) {
       const row = document.createElement("tr"),
         key = node("button", record.observation.kid);
@@ -155,10 +157,22 @@ async function refresh() {
       const cell = document.createElement("td");
       cell.append(key);
       if (record.observation.agentId) cell.append(node("small", record.observation.agentId));
+      const { expiresAt, keyType } = record.observation;
+      const expiry = node("td", keyType ? "None published" : "—");
+      if (expiresAt) {
+        const iso = new Date(Number(expiresAt) * 1000).toISOString();
+        const time = node("time", iso.slice(0, 10));
+        time.dateTime = iso;
+        time.title = stamp(expiresAt);
+        time.setAttribute("aria-label", time.title);
+        time.append(node("small", iso.slice(11, 19)));
+        expiry.replaceChildren(time);
+      }
       row.append(
         cell,
         node("td", profileName(record.observation.profile)),
         node("td", record.status),
+        expiry,
         node("td", String(record.revision)),
       );
       if (c.identityLinks) {
@@ -177,6 +191,7 @@ async function refresh() {
               cell.textContent = "Read failed";
             });
       }
+      Array.from(row.cells).forEach((item, index) => { item.dataset.label = labels[index]; });
       el("records").append(row);
     }
   } catch (error) {
@@ -299,11 +314,13 @@ function showFaucet() {
 el("payout-network").onchange = showFaucet;
 showFaucet();
 await refresh();
-if (params.has("token") && chainConfig().identityLinks) {
+if ((params.has("token") || params.get("search") === "identity") && chainConfig().identityLinks) {
   el("profile").value = "identity";
   el("profile").onchange();
-  el("kid").value = params.get("token");
-  el("lookup").requestSubmit();
+  if (params.has("token")) {
+    el("kid").value = params.get("token");
+    el("lookup").requestSubmit();
+  }
 } else if (["cli", "tap", "sandbox"].includes(params.get("profile")) && params.get("kid")?.length <= 128) {
   el("profile").value = { cli: "1", tap: "2", sandbox: "3" }[params.get("profile")];
   el("profile").onchange();

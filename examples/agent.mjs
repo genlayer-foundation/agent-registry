@@ -23,9 +23,9 @@ import { clientFor, connect, identityAbi, keyId, linksAbi, parseTokenId, verifie
 
 const help = `Onchain Registry for Visa Agents · testnets only · Node 22+
   sandbox-register                     Enroll your public key using a Basis Theory test tenant
-  status <cli|tap|sandbox> <key-uuid>  Read the Base observation and optional identity link
+  status <cli|tap|sandbox> <key-id>    Read the observation and optional link on the selected chain
   identity-status <token-id>           Read whether a Base ERC-8004 identity has a current card-verified Visa link
-  observe <cli|tap|sandbox> <key-uuid> Request GenLayer verification and wait for Base
+  observe <cli|tap|sandbox> <key-id>   Request GenLayer verification and wait for the selected chain
   challenge <cli|tap|sandbox> <key-id> Recheck Visa even if a listing is current, using any gas wallet
   register "<agent name>"              Mint a Base Sepolia ERC-8004 identity to your wallet
   link-request <cli|tap> <token-id>    Print the request for your Visa signing tool
