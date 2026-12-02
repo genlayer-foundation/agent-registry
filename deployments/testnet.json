@@ -25,5 +25,12 @@
   "verifier": "0x5100CA1789779551e79092e0B3C9f594B28B2194",
   "faucet": "0xea320305d5cb8dd273f086b894c655e7b708cf7a",
   "directoryFaucet": "0xee64658280958aa85d73aa3d71126701922128e5",
-  "sandboxVerifier": "0x219De0FD4f14BFc23804985ce1eF3927eE117B88"
+  "sandboxVerifier": "0x219De0FD4f14BFc23804985ce1eF3927eE117B88",
+  "sandboxExample": {
+    "kid": "15f4edaf-c346-4ffc-b4a4-c924cdc04e36",
+    "transactions": {
+      "source": "0xe11df6c039c0efadc7e144f816b3d6ce4a4ad099f4d10730d286b98251487b9d",
+      "base": "0x43348e2a63cfb32f30bf91f59cb89f99e2fbe991d9726f39d18c8396b0e4ed53"
+    }
+  }
 }
