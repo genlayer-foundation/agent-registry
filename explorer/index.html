@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#191f3d">
-  <title>Visa agent registry explorer</title>
+  <title>Visa Agent Registry Explorer</title>
   <link rel="stylesheet" href="./style.css">
   <script type="module" src="./app.js"></script>
 </head>
@@ -12,14 +12,14 @@
   <a class="skip" href="#main">Skip to registry</a>
   <header class="masthead">
     <div class="shell masthead-inner">
-      <a class="wordmark" href="#main" aria-label="Agent registry home"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>Agent registry</a>
+      <a class="wordmark" href="#main" aria-label="Visa Agent Registry home"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>Visa Agent Registry</a>
       <nav aria-label="Page sections"><a href="#directory">Directory</a><a href="#faucet">Faucet</a></nav>
     </div>
   </header>
   <main id="main" class="shell">
     <section class="intro" aria-labelledby="title">
       <div>
-        <h1 id="title">Registry explorer</h1>
+        <h1 id="title">Visa agent explorer</h1>
         <p>Browse Visa agent keys observed on GenLayer and mirrored to Base.</p>
       </div>
       <div class="network-picker">
@@ -69,14 +69,18 @@
       <section class="panel inspector" aria-labelledby="lookup-title">
         <div class="panel-head"><h2 id="lookup-title">Check an agent or key</h2></div>
         <form id="lookup">
-          <label for="profile">Search by</label>
-          <span class="select-wrap"><select id="profile" name="profile">
-            <option value="1">Visa CLI key</option>
-            <option value="2">Visa Agent Directory key</option>
-            <option value="agent">Visa CLI agent ID</option>
-          </select></span>
-          <label for="kid" id="lookup-label">Key ID</label>
-          <input id="kid" name="kid" placeholder="Directory UUID or JWK thumbprint" autocomplete="off" spellcheck="false" required>
+          <div class="lookup-field">
+            <label for="profile">Search by</label>
+            <span class="select-wrap"><select id="profile" name="profile">
+              <option value="1">Visa CLI key</option>
+              <option value="2">Visa Agent Directory key</option>
+              <option value="agent">Visa CLI agent ID</option>
+            </select></span>
+          </div>
+          <div class="lookup-field">
+            <label for="kid" id="lookup-label">Key ID</label>
+            <input id="kid" name="kid" placeholder="Directory UUID or JWK thumbprint" autocomplete="off" spellcheck="false" required>
+          </div>
           <button class="primary" type="submit">Look up</button>
         </form>
         <div class="detail-wrap">
