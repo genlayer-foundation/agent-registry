@@ -1,8 +1,8 @@
-# Visa Agent Registry on GenLayer
+# Onchain Registry for Visa Agents
 
 An agent, wallet or application can ask GenLayer to look up a Visa signing key and make the result readable by a Solidity contract. Pass a destination of zero for GenLayer alone, or a configured Hyperlane domain to mirror the result. The public demo uses Base Sepolia. The same registry supports a separate route to Tempo. Anyone can refresh a listing or relay the latest result.
 
-Browse the public testnet records or give the guide to an agent with a Visa CLI or TAP key. [Visa Agent Registry explorer](https://visa-agent-registry.freshalbum5.chatgpt.site/) · [Agent instructions](https://visa-agent-registry.freshalbum5.chatgpt.site/agent.md)
+Browse the public testnet records or give the guide to an agent with a key listed in Visa CLI’s registry or the Visa Agent Directory. [Onchain Registry for Visa Agents](https://visa-agent-registry.freshalbum5.chatgpt.site/) · [Agent instructions](https://visa-agent-registry.freshalbum5.chatgpt.site/agent.md)
 
 ## Components
 
@@ -129,7 +129,7 @@ The command simulates the claim and prints the destination, calldata and expiry 
 
 ### Link an ERC-8004 identity
 
-On Base Sepolia, `VisaIdentityLinks` connects a Visa CLI agent or a production TAP directory key to an existing token in the [ERC-8004 Identity Registry](https://github.com/erc-8004/erc-8004-contracts#base-sepolia). The token owner calls `link(tokenId, profile, kid, proof)` with a production Visa signature covering the chain, link contract, identity registry, token ID, owner, profile and current link sequence. The contract checks both the ERC-721 owner and the current Visa key. A link is optional for faucet claims. Each claim still needs its own Visa signature.
+On Base Sepolia, `VisaIdentityLinks` connects a Visa CLI agent or a production Visa Agent Directory key to an existing token in the [ERC-8004 Identity Registry](https://github.com/erc-8004/erc-8004-contracts#base-sepolia). The token owner calls `link(tokenId, profile, kid, proof)` with a production Visa signature covering the chain, link contract, identity registry, token ID, owner, profile and current link sequence. The contract checks both the ERC-721 owner and the current Visa key. A link is optional for faucet claims. Each claim still needs its own Visa signature.
 
 With the agent's Visa CLI connected, its directory key observed on the selected chain, and an ERC-8004 token owned by your wallet:
 
@@ -146,4 +146,4 @@ Select Base in the explorer and click an ERC-8004 token ID in the directory, or 
 
 GenLayer's ERC-8004 settings are empty while its official registry deployment is pending. Once active, set `source.identityRegistry` in the deployment file and rerun `npm run base -- deploy` with the project signer. It deploys the same link contract against the GenLayer Visa registry. Use `REGISTRY_NETWORK=source` with the link command for that chain. Links are local to the selected chain.
 
-The published read-only site serves [agent instructions](explorer/agent.md), a self-contained Node client at `agent.mjs`, and its public `deployments.json`. Both credentials can be linked; the faucet requires a Visa CLI proof. TAP-only agents can sign with a registered Ed25519 or P-256 key. The TAP public response identifies a key, so its link is scoped to the directory UUID. Base supports P-256 at precompile `0x100`; check precompile support when enabling another chain. For a live lookup of one UUID under both profiles, use `npm run base -- verify <uuid> both`.
+The published read-only site serves [agent instructions](explorer/agent.md), a self-contained Node client at `agent.mjs`, and its public `deployments.json`. Both credentials can be linked; the faucet requires a Visa CLI proof. Agents listed only in the Visa Agent Directory can sign with a registered Ed25519 or P-256 key. The public Visa Agent Directory response identifies a key, so its link is scoped to the directory UUID. Base supports P-256 at precompile `0x100`; check precompile support when enabling another chain. For a live lookup of one UUID under both profiles, use `npm run base -- verify <uuid> both`.

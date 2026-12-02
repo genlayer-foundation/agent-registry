@@ -14,7 +14,7 @@ import { keyAttestation } from "./tap-sign.mjs";
 import { observe } from "./observe.mjs";
 import { clientFor, connect, identityAbi, keyId, linksAbi, parseTokenId } from "../explorer/registry.js";
 
-const help = `Visa Agent Registry · testnets only · Node 22+
+const help = `Onchain Registry for Visa Agents · testnets only · Node 22+
   status <cli|tap> <key-uuid>          Read the Base observation and identity link
   observe <cli|tap> <key-uuid>         Request GenLayer verification and wait for Base
   register "<agent name>"              Mint a Base Sepolia ERC-8004 identity to your wallet
@@ -119,7 +119,7 @@ async function main() {
     const metadata = {
       type: "https://eips.ethereum.org/EIPS/eip-8004#registration-v1",
       name,
-      description: "Agent participating in the Visa Agent Registry demo.",
+      description: "Agent participating in the Onchain Registry for Visa Agents demo.",
       services: [],
       active: true,
     };

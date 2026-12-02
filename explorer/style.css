@@ -29,8 +29,8 @@ main { padding-bottom: 3rem; }
 .intro { display: flex; justify-content: space-between; align-items: end; gap: 1.5rem; padding-block: clamp(2.15rem, 5vw, 4rem) 1.65rem; }
 h1, h2, h3, p { margin: 0; }
 h1, h2, h3 { line-height: 1.15; }
-h1 { font-size: clamp(2.25rem, 4.6vw, 4rem); letter-spacing: -.055em; font-weight: 630; }
-.intro p { margin-top: .8rem; color: var(--muted); font-size: 1.04rem; }
+h1 { font-size: clamp(2.25rem, 4.6vw, 4rem); letter-spacing: -.055em; font-weight: 630; text-wrap: balance; }
+.intro p { max-width: 65ch; margin-top: .8rem; color: var(--muted); font-size: 1.04rem; }
 h2 { font-size: clamp(1.25rem, 2.2vw, 1.6rem); font-weight: 630; letter-spacing: -.035em; }
 h3 { font-size: 1.05rem; font-weight: 620; }
 .label, label { display: block; color: var(--muted); font-weight: 580; font-size: .875rem; }
@@ -70,6 +70,7 @@ th:first-child, td:first-child { padding-left: 1.3rem; }
 th:last-child, td:last-child { padding-right: 1.3rem; text-align: right; }
 th { font-weight: 560; font-size: .83rem; color: var(--muted); background: #f6f7fb; border-block: 1px solid var(--line); }
 td { border-bottom: 1px solid #e4e8f0; overflow-wrap: anywhere; }
+td:nth-child(2), th:nth-child(2) { overflow-wrap: normal; }
 td:nth-child(3), th:nth-child(3) { white-space: nowrap; overflow-wrap: normal; }
 td:first-child, td:last-child { font-family: var(--mono); }
 td button { padding: .2rem 0; min-height: 2rem; color: var(--blue); border: 0; background: transparent; text-align: left; overflow-wrap: anywhere; }

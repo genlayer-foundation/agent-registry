@@ -38,7 +38,7 @@ el("copy-prompt").onclick = async () => {
   const prompt =
     "Follow " +
     guide.href +
-    " to verify your own Visa credential on GenLayer testnet, link your Base Sepolia ERC-8004 identity, and return both explorer links. If you have a card-onboarded Visa CLI key, sign one faucet claim for your test wallet. Use testnet funds only.";
+    " to look up your signing key from Visa CLI’s registry or the Visa Agent Directory on GenLayer Testnet. Link your existing Base Sepolia ERC-8004 identity, or register one if needed. Return both explorer links. If Visa CLI shows “Verified with Visa” and your key is listed in production, sign one faucet claim for your test wallet. Use testnet funds only.";
   try {
     await navigator.clipboard.writeText(prompt);
     set("copy-status", "Copied");
@@ -72,10 +72,9 @@ async function showRecord(record, session, ticket, knownLink) {
   for (const [label, value] of [
     ["Status", record.status],
     ["Key ID", o.kid],
-    ["Profile", profileName(o.profile)],
-    ["Registration", o.profile === 1 ? "Visa CLI · card onboarding" : "Visa TAP directory"],
+    ["Lookup source", profileName(o.profile)],
     ...(o.agentId ? [["Visa CLI agent ID", o.agentId]] : []),
-    ["Directory", ["Unspecified", "Visa production", "Visa sandbox"][o.directory]],
+    ["Directory environment", ["Unspecified", "Production", "Sandbox"][o.directory]],
     ["Key type", ["Unlisted", "Ed25519", "P-256"][o.keyType]],
     ["Public key", o.keyType ? o.publicKey : "—"],
     ["Observed", stamp(o.observedAt)],

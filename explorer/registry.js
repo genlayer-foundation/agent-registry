@@ -42,7 +42,7 @@ export function parseTokenId(input) {
 }
 
 export const pageSize = 10;
-export const profileName = (profile) => (profile === 1 ? "Visa CLI" : "Visa TAP");
+export const profileName = (profile) => (profile === 1 ? "Visa CLI registry" : "Visa Agent Directory");
 export function keyId(profile, kid) {
   return keccak256(encodeAbiParameters([{ type: "uint8" }, { type: "string" }], [profile, kid]));
 }
