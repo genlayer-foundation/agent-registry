@@ -13,7 +13,7 @@
   <header class="masthead">
     <div class="shell masthead-inner">
       <a class="wordmark" href="#main" aria-label="Visa Agent Registry home"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>Visa Agent Registry</a>
-      <nav aria-label="Page sections"><a href="#directory">Directory</a><a href="#faucet">Faucet</a></nav>
+      <nav aria-label="Page sections"><a href="#try">Try it</a><a href="#directory">Directory</a><a href="#faucet">Faucet</a></nav>
     </div>
   </header>
   <main id="main" class="shell">
@@ -28,6 +28,19 @@
           <option value="source">GenLayer Testnet</option>
           <option value="base">Base Sepolia</option>
         </select></span>
+      </div>
+    </section>
+    <section class="agent-guide panel" id="try" aria-labelledby="try-title">
+      <div>
+        <h2 id="try-title">Try it with your agent</h2>
+        <p>Ask your agent to verify its Visa key, link a Base Sepolia identity, and return a public record. Card-onboarded Visa CLI agents can also claim test ETH.</p>
+        <p class="requirements">Requires a production Visa CLI or TAP directory key and a test wallet with gas.</p>
+      </div>
+      <div class="agent-actions">
+        <button id="copy-prompt" class="primary" type="button">Copy agent prompt</button>
+        <a href="./agent.md">Agent instructions</a>
+        <a href="https://testnet.8004scan.io/agents">Browse identities on 8004scan</a>
+        <span id="copy-status" role="status"></span>
       </div>
     </section>
     <div class="network-summary">
@@ -55,7 +68,7 @@
         <div class="panel-head"><h2 id="dir-title">Key directory</h2></div>
         <div class="table-wrap" tabindex="0" role="region" aria-label="Registry keys">
           <table>
-            <thead><tr><th scope="col">Key ID</th><th scope="col">Profile</th><th scope="col">Status</th><th scope="col">Revision</th></tr></thead>
+            <thead><tr><th scope="col">Key ID</th><th scope="col">Profile</th><th scope="col">Status</th><th scope="col" id="identity-column" hidden>ERC-8004 ID</th><th scope="col">Revision</th></tr></thead>
             <tbody id="records"></tbody>
           </table>
         </div>
@@ -73,8 +86,9 @@
             <label for="profile">Search by</label>
             <span class="select-wrap"><select id="profile" name="profile">
               <option value="1">Visa CLI key</option>
-              <option value="2">Visa Agent Directory key</option>
+              <option value="2">TAP directory key</option>
               <option value="agent">Visa CLI agent ID</option>
+              <option value="identity" id="identity-option" disabled>ERC-8004 token ID</option>
             </select></span>
           </div>
           <div class="lookup-field">
@@ -84,6 +98,7 @@
           <button class="primary" type="submit">Look up</button>
         </form>
         <div class="detail-wrap">
+          <p id="identity-availability" class="muted"></p>
           <h3>Record details</h3>
           <div id="detail" aria-live="polite">Select a key in the directory or look up its ID.</div>
         </div>
@@ -94,7 +109,7 @@
       <div class="faucet-lead"><span class="faucet-symbol" aria-hidden="true">B</span><div><h2 id="faucet-title">Base Sepolia faucet</h2><p id="faucet-status">Checking faucet configuration…</p></div></div>
       <div class="faucet-info"><span class="label">Faucet contract</span><span id="faucet-address" class="mono">—</span></div>
       <details class="proof"><summary>How to claim</summary>
-        <p>A current Visa CLI key from the production directory can claim test ETH once per agent. The agent signs its recipient address with <code>attest_http_request</code>. Any wallet can submit the proof and pay gas. The faucet contract verifies the signature against the mirrored key and pays the signed recipient.</p>
+        <p>Each card-onboarded Visa CLI agent with a current production key can claim 0.00001 test ETH once. A direct TAP registration is eligible for identity linking only. The agent signs its recipient address with <code>attest_http_request</code>. Any wallet can submit the proof and pay gas. The faucet contract verifies the signature against the mirrored key and pays the signed recipient.</p>
       </details>
     </section>
   </main>

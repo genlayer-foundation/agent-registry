@@ -1,0 +1,212 @@
+// Downloadable Node client for the read-only explorer. Transactions run in the agent's environment.
+import { readFile } from "node:fs/promises";
+import { createPrivateKey } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
+import { createClient } from "genlayer-js";
+import { testnetBradbury } from "genlayer-js/chains";
+import { createWalletClient, getAddress, http, parseAbi, parseEventLogs, zeroAddress } from "viem";
+import { baseSepolia } from "viem/chains";
+import { privateKeyToAccount } from "viem/accounts";
+import { attest, claimArgs, claimRequest, identityRequest, visaProof } from "./faucet/proof.mjs";
+import { keyAttestation } from "./tap-sign.mjs";
+import { observe } from "./observe.mjs";
+import { clientFor, connect, identityAbi, keyId, linksAbi, parseTokenId } from "../explorer/registry.js";
+
+const help = `Visa Agent Registry · testnets only · Node 22+
+  status <cli|tap> <key-uuid>          Read the Base observation and identity link
+  observe <cli|tap> <key-uuid>         Request GenLayer verification and wait for Base
+  register "<agent name>"              Mint a Base Sepolia ERC-8004 identity to your wallet
+  link-request <cli|tap> <token-id>    Print the request for your Visa signing tool
+  link <cli|tap> <token-id> <key-uuid> [attestation.json]
+  claim-request <recipient>            Print the Visa CLI faucet signing request
+  claim <recipient> [attestation.json]
+  Set DEMO_WALLET_KEY only in your local environment for transactions.
+  CLI signing uses visa-tool or the supplied attest_http_request response.
+  TAP signing uses a supplied response or the registered key at TAP_KEY_FILE.
+  Keep deployments.json beside this file. No repository checkout is required.`;
+async function main() {
+  const [cmd, ...args] = process.argv.slice(2);
+  if (!cmd || cmd === "--help") return console.log(help);
+  const c = JSON.parse(await readFile(new URL("./deployments.json", import.meta.url)));
+  if (c.base.chainId !== baseSepolia.id || c.source.chainId !== testnetBradbury.id)
+    throw Error("Unexpected testnet configuration.");
+  const name = process.env.REGISTRY_NETWORK || "base";
+  if (!["base", "source"].includes(name)) throw Error("Choose base or source.");
+  const net = c[name],
+    chain = name === "base" ? baseSepolia : testnetBradbury;
+  if (!net.registry) throw Error("Visa registry awaiting deployment.");
+  if (["link", "link-request", "register"].includes(cmd) && (!net.identityRegistry || !net.identityLinks))
+    throw Error("ERC-8004 links awaiting deployment on this chain.");
+  if (cmd.startsWith("claim") && (!c.faucet || name !== "base"))
+    throw Error("The faucet runs on Base Sepolia.");
+  const client = clientFor(net),
+    source = clientFor(c.source);
+  if ((await client.getChainId()) !== chain.id) throw Error("Wrong RPC chain.");
+  const view = (address, abi, functionName, params = []) =>
+    client.readContract({ address, abi, functionName, args: params });
+  const externalLink = (token) =>
+    name === "base" && net.scan ? "https://testnet.8004scan.io/agents/base-sepolia/" + token : undefined;
+  const credential = () => {
+    if (!process.env.DEMO_WALLET_KEY)
+      throw Error("Provide your dedicated testnet wallet through DEMO_WALLET_KEY locally.");
+    return privateKeyToAccount(process.env.DEMO_WALLET_KEY);
+  };
+  const submit = async (call) => {
+    const account = credential();
+    const wallet = createWalletClient({ chain, account, transport: http(net.rpc) });
+    const { request } = await client.simulateContract({ ...call, account });
+    const hash = await wallet.writeContract(request);
+    console.error(net.name, "transaction", hash);
+    const receipt = await client.waitForTransactionReceipt({ hash });
+    if (receipt.status !== "success") throw Error("Transaction reverted: " + hash);
+    return receipt;
+  };
+  const profile = args[0] === "cli" ? 1 : args[0] === "tap" ? 2 : 0;
+  if (["status", "observe", "link-request", "link"].includes(cmd) && !profile)
+    throw Error("Choose cli or tap.");
+  const uuid = (value) => {
+    if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(value || ""))
+      throw Error("Use a lowercase Visa directory key UUID.");
+    return value;
+  };
+  const print = (data) =>
+    console.log(JSON.stringify(data, (_, v) => (typeof v === "bigint" ? String(v) : v), 2));
+  if (cmd === "status" || cmd === "observe") {
+    const kid = uuid(args[1]),
+      id = keyId(profile, kid);
+    const status = async () => {
+      const session = await connect(net);
+      const record = await session.record(id);
+      const link = record && net.identityLinks ? await session.identityForRecord(record) : null;
+      return { record, identity: link };
+    };
+    let result = await status();
+    if (cmd === "status" || result.record?.current) return print(result);
+    if ((await source.getChainId()) !== testnetBradbury.id) throw Error("Wrong GenLayer RPC");
+    if (!c.verifier || !c.source.scan)
+      throw Error(
+        "The local fixture supplies its own observations. Use the public deployment for live Visa lookups.",
+      );
+    const gl = createClient({ chain: testnetBradbury, endpoint: c.source.rpc, account: credential() });
+    const hash = await observe(gl, source, c, profile, kid, BigInt(process.env.RELAY_BUDGET_WEI || 0));
+    console.error("GenLayer verification submitted", hash, ". Keep this hash. Use status to resume reading.");
+    const receipt = await gl.waitForTransactionReceipt({
+      hash,
+      waitUntil: "finalized",
+      fullTransaction: true,
+      interval: 10000,
+      retries: 720,
+    });
+    if (receipt.txExecutionResultName !== "FINISHED_WITH_RETURN")
+      throw Error("GenLayer verification failed: " + hash);
+    for (let i = 0; i < 180; i++) {
+      result = await status();
+      if (result.record?.current) return print(result);
+      await sleep(10000);
+    }
+    throw Error("Base delivery is pending. Use status to check again.");
+  }
+  if (cmd === "register") {
+    const name = args[0]?.trim();
+    if (!name || name.length > 100) throw Error("Supply a public display name (1–100 characters).");
+    const registerAbi = parseAbi([
+      "function balanceOf(address) view returns (uint256)",
+      "function register(string agentURI) returns (uint256)",
+    ]);
+    const owner = credential().address;
+    if ((await view(net.identityRegistry, registerAbi, "balanceOf", [owner])) > 0n)
+      throw Error(
+        "This wallet already owns an identity. Use its token ID for link; find it on testnet.8004scan.io.",
+      );
+    const metadata = {
+      type: "https://eips.ethereum.org/EIPS/eip-8004#registration-v1",
+      name,
+      description: "Agent participating in the Visa Agent Registry demo.",
+      services: [],
+      active: true,
+    };
+    const uri = "data:application/json;base64," + Buffer.from(JSON.stringify(metadata)).toString("base64");
+    const receipt = await submit({
+      address: net.identityRegistry,
+      abi: registerAbi,
+      functionName: "register",
+      args: [uri],
+    });
+    const mint = parseEventLogs({ abi: identityAbi, eventName: "Transfer", logs: receipt.logs }).find(
+      (l) =>
+        getAddress(l.address) === getAddress(net.identityRegistry) &&
+        l.args.from === zeroAddress &&
+        l.args.to === owner,
+    );
+    if (!mint) throw Error("Inspect the registration receipt for the token ID.");
+    return print({
+      tokenId: mint.args.tokenId,
+      owner,
+      explorer: externalLink(mint.args.tokenId),
+    });
+  }
+  const proofStruct =
+    "struct Proof { uint64 created; uint64 expires; bytes32 nonce; bool capitalizedAlgorithm; bytes32 r; bytes32 s; }";
+  if (cmd === "link" || cmd === "link-request") {
+    const tokenId = parseTokenId(args[1]);
+    const [owner, sequence, registry, identities] = await Promise.all([
+      view(net.identityRegistry, identityAbi, "ownerOf", [tokenId]),
+      view(net.identityLinks, linksAbi, "sequence", [tokenId]),
+      view(net.identityLinks, linksAbi, "registry"),
+      view(net.identityLinks, linksAbi, "identityRegistry"),
+    ]);
+    if (getAddress(net.registry) !== registry || getAddress(net.identityRegistry) !== identities)
+      throw Error("Registry configuration mismatch.");
+    const req = identityRequest(net, tokenId, owner, sequence, profile);
+    if (cmd === "link-request") return print(req);
+    if (credential().address !== owner) throw Error("Submit the link from the ERC-8004 owner's wallet.");
+    const kid = uuid(args[2]);
+    const session = await connect(net);
+    const record = await session.record(keyId(profile, kid));
+    if (!record?.current || record.observation.directory !== 1)
+      throw Error("Observe an active production key first.");
+    const existing = await session.identity(tokenId);
+    if (existing?.current && existing.recordId === record.id) return print(existing);
+    if (profile === 2 && !args[3] && !process.env.TAP_KEY_FILE)
+      throw Error("Supply TAP_KEY_FILE locally or a managed signer's attestation JSON.");
+    const response = args[3]
+      ? JSON.parse(await readFile(args[3]))
+      : profile === 1
+        ? attest(req)
+        : keyAttestation(req, kid, createPrivateKey(await readFile(process.env.TAP_KEY_FILE || "")));
+    const [signedKid, proof] = visaProof(req, response);
+    if (signedKid !== kid) throw Error("Different Visa key signed the request.");
+    await submit({
+      address: net.identityLinks,
+      abi: parseAbi([proofStruct, "function link(uint256,uint8,string,Proof)"]),
+      functionName: "link",
+      args: [tokenId, profile, kid, proof],
+    });
+    return print({
+      identity: await (await connect(net)).identity(tokenId),
+      explorer: externalLink(tokenId),
+    });
+  }
+  if (cmd === "claim" || cmd === "claim-request") {
+    const recipient = getAddress(args[0]);
+    const req = claimRequest(
+      "https://genlayer-foundation.github.io/faucets/84532/" + c.faucet.toLowerCase() + "/claims",
+      recipient,
+    );
+    if (cmd === "claim-request") return print(req);
+    const response = args[1] ? JSON.parse(await readFile(args[1])) : attest(req);
+    const params = claimArgs(req, recipient, response);
+    const receipt = await submit({
+      address: c.faucet,
+      abi: parseAbi([proofStruct, "function claim(string,address,Proof)"]),
+      functionName: "claim",
+      args: params,
+    });
+    return print({ recipient, transaction: receipt.transactionHash });
+  }
+  throw Error(help);
+}
+main().catch((error) => {
+  console.error(error.shortMessage || error.message);
+  process.exitCode = 1;
+});

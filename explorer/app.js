@@ -1,5 +1,5 @@
 import { isAddress, zeroAddress } from "viem";
-import { connect, keyId, pageSize, profileName } from "./registry.js";
+import { connect, keyId, pageSize, parseTokenId, profileName } from "./registry.js";
 
 const el = (id) => document.getElementById(id);
 const set = (id, value) => {
@@ -22,10 +22,46 @@ let page = 0,
   snapshot;
 const chain = () => config[el("chain").value];
 const storageKey = () => "visa-registry:" + chain().chainId + ":" + chain().rpc;
-const chainConfig = () => ({ ...chain(), registry: localStorage.getItem(storageKey()) || chain().registry });
+const chainConfig = () => {
+  const c = chain(),
+    registry = localStorage.getItem(storageKey()) || c.registry;
+  const matches = registry?.toLowerCase() === c.registry?.toLowerCase();
+  return { ...c, registry, identityLinks: matches ? c.identityLinks : null };
+};
 for (const option of el("chain").options) option.textContent = config[option.value].name;
 
-function showRecord(record) {
+const params = new URLSearchParams(location.search);
+if (params.get("chain") === "source") el("chain").value = "source";
+else if (config.base.identityLinks || params.get("chain") === "base") el("chain").value = "base";
+el("copy-prompt").onclick = async () => {
+  const guide = new URL("./agent.md", location.href);
+  const prompt =
+    "Follow " +
+    guide.href +
+    " to verify your own Visa credential on GenLayer testnet, link your Base Sepolia ERC-8004 identity, and return both explorer links. If you have a card-onboarded Visa CLI key, sign one faucet claim for your test wallet. Use testnet funds only.";
+  try {
+    await navigator.clipboard.writeText(prompt);
+    set("copy-status", "Copied");
+  } catch {
+    set("copy-status", prompt);
+  }
+};
+
+function showIdentity(dl, link) {
+  dl.append(node("dt", "ERC-8004 token ID"), node("dd", String(link.tokenId)));
+  dl.append(node("dt", "Visa identity link"), node("dd", link.current ? "Current" : "Inactive"));
+  dl.append(node("dt", "Owner at linking"), node("dd", link.owner));
+  dl.append(node("dt", "ERC-8004 registry"), node("dd", chain().identityRegistry));
+  if (chain().chainId === 84532 && chain().scan) {
+    const a = node("a", "View on 8004scan");
+    a.href = "https://testnet.8004scan.io/agents/base-sepolia/" + link.tokenId;
+    const value = document.createElement("dd");
+    value.append(a);
+    dl.append(node("dt", "ERC-8004 explorer"), value);
+  }
+}
+
+async function showRecord(record, session, ticket, knownLink) {
   const box = el("detail");
   if (!record) {
     box.textContent = "No observation for this key and profile on this chain.";
@@ -37,7 +73,8 @@ function showRecord(record) {
     ["Status", record.status],
     ["Key ID", o.kid],
     ["Profile", profileName(o.profile)],
-    ["Visa CLI agent ID", o.agentId || "Unavailable"],
+    ["Registration", o.profile === 1 ? "Visa CLI · card onboarding" : "Visa TAP directory"],
+    ...(o.agentId ? [["Visa CLI agent ID", o.agentId]] : []),
     ["Directory", ["Unspecified", "Visa production", "Visa sandbox"][o.directory]],
     ["Key type", ["Unlisted", "Ed25519", "P-256"][o.keyType]],
     ["Public key", o.keyType ? o.publicKey : "—"],
@@ -50,12 +87,35 @@ function showRecord(record) {
   ])
     dl.append(node("dt", label), node("dd", value));
   box.replaceChildren(dl);
+  if (!chainConfig().identityLinks) return;
+  try {
+    const link = knownLink ?? (await session.identityForRecord(record));
+    if (ticket !== detailVersion) return;
+    if (link) showIdentity(dl, link);
+    else dl.append(node("dt", "ERC-8004 identity"), node("dd", "No link"));
+  } catch {
+    if (ticket === detailVersion) dl.append(node("dt", "ERC-8004 identity"), node("dd", "Read failed"));
+  }
 }
 async function refresh() {
   const ticket = ++version;
   ++detailVersion;
   snapshot = null;
   const c = chainConfig();
+  el("identity-column").hidden = !c.identityLinks;
+  el("identity-option").disabled = !c.identityLinks;
+  if (!c.identityLinks && el("profile").value === "identity") {
+    el("profile").value = "1";
+    el("profile").onchange();
+  }
+  set(
+    "identity-availability",
+    c.identityLinks
+      ? ""
+      : c.identityRegistry
+        ? "ERC-8004 links are unavailable for this Visa registry."
+        : "ERC-8004 identity registry awaiting deployment on this network.",
+  );
   el("records").replaceChildren();
   el("detail").textContent = "Select a record or look up a key.";
   el("prev").disabled = el("next").disabled = true;
@@ -88,8 +148,7 @@ async function refresh() {
         key = node("button", record.observation.kid);
       key.type = "button";
       key.onclick = () => {
-        ++detailVersion;
-        showRecord(record);
+        showRecord(record, s, ++detailVersion);
       };
       const cell = document.createElement("td");
       cell.append(key);
@@ -100,6 +159,22 @@ async function refresh() {
         node("td", record.status),
         node("td", String(record.revision)),
       );
+      if (c.identityLinks) {
+        const cell = node("td", "—");
+        row.insertBefore(cell, row.lastElementChild);
+        if (record.observation.profile === 2 || record.observation.agentId)
+          s.identityForRecord(record)
+            .then((link) => {
+              if (ticket !== version || !link) return;
+              const button = node("button", "#" + link.tokenId + (link.current ? "" : " · Inactive"));
+              button.type = "button";
+              button.onclick = () => openIdentity(s, link.tokenId, ++detailVersion);
+              cell.replaceChildren(button);
+            })
+            .catch(() => {
+              cell.textContent = "Read failed";
+            });
+      }
       el("records").append(row);
     }
   } catch (error) {
@@ -121,7 +196,30 @@ el("next").onclick = () => {
   page++;
   refresh();
 };
+async function openIdentity(s, tokenId, ticket) {
+  try {
+    const link = await s.identity(tokenId);
+    if (ticket !== detailVersion) return;
+    if (!link) return set("detail", "No Visa link for ERC-8004 token #" + tokenId + " on this network.");
+    if (!link.current) {
+      const dl = document.createElement("dl");
+      showIdentity(dl, link);
+      dl.append(node("dt", "Visa record ID"), node("dd", link.recordId));
+      el("detail").replaceChildren(dl);
+      return;
+    }
+    const record = await s.record(link.recordId);
+    if (ticket === detailVersion) await showRecord(record, s, ticket, link);
+  } catch (error) {
+    if (ticket === detailVersion) set("detail", error.shortMessage || error.message);
+  }
+}
 el("profile").onchange = () => {
+  if (el("profile").value === "identity") {
+    set("lookup-label", "ERC-8004 token ID");
+    el("kid").placeholder = "Decimal token ID";
+    return;
+  }
   const agent = el("profile").value === "agent";
   set("lookup-label", agent ? "Visa CLI agent ID" : "Key ID");
   el("kid").placeholder = agent ? "Exact agent ID" : "Directory UUID or JWK thumbprint";
@@ -132,6 +230,8 @@ el("lookup").onsubmit = async (e) => {
   try {
     const s = snapshot || (await connect(chainConfig()));
     const query = el("kid").value.trim();
+    if (ticket !== detailVersion) return;
+    if (el("profile").value === "identity") return await openIdentity(s, parseTokenId(query), ticket);
     if (el("profile").value === "agent") {
       set("detail", "Searching observations on this chain…");
       const rows = await s.forAgent(query, () => ticket !== detailVersion);
@@ -141,19 +241,19 @@ el("lookup").onsubmit = async (e) => {
         return;
       }
       if (rows.length === 1) {
-        showRecord(rows[0]);
+        showRecord(rows[0], s, ticket);
         return;
       }
       set("detail", "Choose a key for this agent.");
       for (const row of rows) {
         const button = node("button", row.observation.kid + " · " + row.status);
-        button.onclick = () => showRecord(row);
+        button.onclick = () => showRecord(row, s, ++detailVersion);
         el("detail").append(button);
       }
       return;
     }
     const r = await s.record(keyId(Number(el("profile").value), query));
-    if (ticket === detailVersion) showRecord(r);
+    if (ticket === detailVersion) showRecord(r, s, ticket);
   } catch (error) {
     if (ticket === detailVersion) set("detail", error.shortMessage || error.message);
   }
@@ -177,3 +277,9 @@ el("reset-address").onclick = () => {
 set("faucet-address", config.faucet || "Awaiting deployment");
 set("faucet-status", config.faucet ? config.base.name : "Unconfigured");
 await refresh();
+if (params.has("token") && snapshot && chainConfig().identityLinks) {
+  el("profile").value = "identity";
+  el("profile").onchange();
+  el("kid").value = params.get("token");
+  el("lookup").requestSubmit();
+}

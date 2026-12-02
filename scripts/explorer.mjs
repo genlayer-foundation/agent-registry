@@ -1,25 +1,39 @@
 import { build, context } from "esbuild";
 import { copyFile, mkdir } from "node:fs/promises";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 process.chdir(fileURLToPath(new URL("../", import.meta.url)));
-await mkdir("dist", { recursive: true });
+const out = process.env.REGISTRY_EXPLORER_OUT || "dist";
+await mkdir(out, { recursive: true });
 await Promise.all([
-  copyFile("explorer/index.html", "dist/index.html"),
-  copyFile("explorer/style.css", "dist/style.css"),
-  copyFile(process.env.REGISTRY_DEPLOYMENTS || "deployments/testnet.json", "dist/deployments.json"),
+  copyFile("explorer/agent.md", join(out, "agent.md")),
+  copyFile("explorer/index.html", join(out, "index.html")),
+  copyFile("explorer/style.css", join(out, "style.css")),
+  copyFile(process.env.REGISTRY_DEPLOYMENTS || "deployments/testnet.json", join(out, "deployments.json")),
 ]);
+await build({
+  entryPoints: ["examples/agent.mjs"],
+  bundle: true,
+  platform: "node",
+  target: "node22",
+  format: "esm",
+  banner: {
+    js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);',
+  },
+  outfile: join(out, "agent.mjs"),
+});
 const options = {
   entryPoints: ["explorer/app.js"],
   bundle: true,
   minify: true,
   format: "esm",
-  outfile: "dist/app.js",
+  outfile: join(out, "app.js"),
 };
 if (process.argv.includes("--serve")) {
   const ctx = await context(options);
   await ctx.watch();
   const { port } = await ctx.serve({
-    servedir: "dist",
+    servedir: out,
     host: "127.0.0.1",
     port: Number(process.env.PORT || 4173),
   });

@@ -19,9 +19,11 @@ def test_export_callback(direct_deploy, direct_vm):
         return None
 
     direct_vm._gl_call_hook = hook
-    url = "https://auth.visacli.sh/v1/tap/registry/keys/" + case["kid"]
+    profile = case.get("profile", 1)
+    origin = "https://auth.visacli.sh/v1/tap/registry/keys/" if profile == 1 else "https://agenticdirectory.visa.com/.well-known/jwks/keys/"
+    url = origin + case["kid"]
     direct_vm.mock_web("^" + re.escape(url) + "$", {"status": 200, "body": json.dumps(case["listing"])})
-    contract.verify(1, case["kid"], case["destination"])
+    contract.verify(profile, case["kid"], case["destination"])
     assert direct_vm.run_validator()
     (callback,) = sent
     assert bytes(callback["address"].as_bytes).hex() == case["registry"][2:].lower()

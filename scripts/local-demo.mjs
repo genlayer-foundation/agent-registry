@@ -1,15 +1,17 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { createHash, createPublicKey, generateKeyPairSync, randomBytes, sign } from "node:crypto";
+import { createHash, createPublicKey, generateKeyPairSync } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { createWalletClient, defineChain, http, pad, parseEther } from "viem";
-import { claimArgs, claimRequest } from "../examples/faucet/proof.mjs";
-import { clientFor, connect, keyId } from "../explorer/registry.js";
+import { createWalletClient, defineChain, http, pad, parseEther, parseEventLogs, zeroAddress } from "viem";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import { keyAttestation } from "../examples/tap-sign.mjs";
+import { claimArgs, claimRequest, identityRequest, visaProof } from "../examples/faucet/proof.mjs";
+import { clientFor, connect, identityAbi, keyId } from "../explorer/registry.js";
 
 const children = [];
 function stop() {
@@ -19,12 +21,16 @@ process.on("exit", stop);
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => process.exit(0));
 const tmp = await mkdtemp(resolve(tmpdir(), "visa-agent-demo-"));
 const artifact = async (file, name) => JSON.parse(await readFile("out/" + file + ".sol/" + name + ".json"));
-const [mail, source, mirror, faucet] = await Promise.all([
+const [mail, source, mirror, faucet, identities, links] = await Promise.all([
   artifact("AgentRegistry.t", "MailboxFixture"),
   artifact("AgentRegistry", "GenLayerAgentRegistry"),
   artifact("AgentRegistry", "RemoteAgentRegistryWithISM"),
   artifact("VisaAgentFaucet", "VisaAgentFaucet"),
+  artifact("IdentityFixture", "IdentityFixture"),
+  artifact("VisaIdentityLinks", "VisaIdentityLinks"),
 ]);
+const forkBase = process.argv.includes("--base-fork");
+const testnet = JSON.parse(await readFile(new URL("../deployments/testnet.json", import.meta.url)));
 async function network(name, id) {
   const available = createServer();
   available.listen(0, "127.0.0.1");
@@ -33,7 +39,17 @@ async function network(name, id) {
   await new Promise((done) => available.close(done));
   const child = spawn(
     "anvil",
-    ["--silent", "--host", "127.0.0.1", "--port", String(port), "--chain-id", String(id)],
+    [
+      "--silent",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      String(port),
+      "--chain-id",
+      String(id),
+      ...(id === 84532 ? ["--network", "optimism"] : []),
+      ...(id === 84532 && forkBase ? ["--fork-url", process.env.BASE_SEPOLIA_RPC || testnet.base.rpc] : []),
+    ],
     { stdio: "ignore" },
   );
   children.push(child);
@@ -46,7 +62,7 @@ async function network(name, id) {
   });
   const reader = clientFor(c);
   let accounts;
-  for (let i = 0; i < 60 && !accounts; i++) {
+  for (let i = 0; i < 150 && !accounts; i++) {
     if (child.exitCode !== null) throw Error("Anvil could not start on loopback");
     try {
       accounts = await reader.request({ method: "eth_accounts" });
@@ -66,13 +82,13 @@ async function network(name, id) {
       .contractAddress;
   const call = (address, a, functionName, args = []) =>
     reader.readContract({ address, abi: a.abi, functionName, args });
-  const send = async (address, a, functionName, args) => {
+  const send = async (address, a, functionName, args, account = accounts[0]) => {
     const { request } = await reader.simulateContract({
       address,
       abi: a.abi,
       functionName,
       args,
-      account: accounts[0],
+      account,
     });
     return receipt(await writer.writeContract(request));
   };
@@ -82,7 +98,7 @@ async function network(name, id) {
 try {
   const [g, b] = await Promise.all([
     network("GenLayer · local demo", 4221),
-    network("Base Sepolia · local demo", 84532),
+    network(forkBase ? "Base Sepolia · local fork" : "Base Sepolia · local demo", 84532),
   ]);
   const ghost = g.accounts[1];
   const outbound = await g.deploy(mail, []),
@@ -117,7 +133,7 @@ try {
       },
     ],
   };
-  async function observe(id, doc, destination) {
+  async function observe(id, doc, destination, profile = 1) {
     const output = resolve(tmp, "callback");
     const timestamp = (await g.reader.getBlock()).timestamp;
     const input = {
@@ -125,6 +141,7 @@ try {
       datetime: new Date(Number(timestamp) * 1000).toISOString(),
       kid: id,
       listing: doc,
+      profile,
       destination,
       output,
     };
@@ -170,61 +187,116 @@ try {
   assert.equal((await dst.record(recordId)).current, true);
   console.log("Explorer returned two GenLayer keys and one mirrored key at pinned blocks.");
 
+  b.c.identityRegistry = forkBase ? testnet.base.identityRegistry : await b.deploy(identities, []);
+  b.c.identityLinks = await b.deploy(links, [b.c.registry, b.c.identityRegistry]);
+  const owner = b.accounts[2],
+    otherOwner = b.accounts[3];
+  const erc8004 = { abi: identityAbi };
+  const mint = async () => {
+    const tx = await b.send(b.c.identityRegistry, erc8004, "register", [], owner);
+    return parseEventLogs({ abi: identityAbi, eventName: "Transfer", logs: tx.logs }).find(
+      (log) =>
+        log.address.toLowerCase() === b.c.identityRegistry.toLowerCase() && log.args.from === zeroAddress,
+    ).args.tokenId;
+  };
+  const tokenId = await mint();
+  async function signedLink(token, signer = privateKey) {
+    const sequence = await b.call(b.c.identityLinks, links, "sequence", [token]);
+    const req = identityRequest(b.c, token, owner, sequence);
+    return [token, 1, ...visaProof(req, keyAttestation(req, kid, signer))];
+  }
+  const linkCall = (args, account = owner) => b.send(b.c.identityLinks, links, "link", args, account);
+  const proof = await signedLink(tokenId);
+  await assert.rejects(linkCall(proof, otherOwner), /only identity owner/);
+  await assert.rejects(
+    linkCall(await signedLink(tokenId, generateKeyPairSync("ed25519").privateKey)),
+    /invalid signature/,
+  );
+  const secondId = await mint();
+  await assert.rejects(linkCall([secondId, ...proof.slice(1)]), /invalid signature/);
+  await linkCall(proof);
+  const snapshot = await connect(b.c);
+  assert.deepEqual(await snapshot.identityForAgent(listing.id), await snapshot.identity(tokenId));
+  assert.equal((await snapshot.identity(tokenId)).current, true);
+  assert.equal((await snapshot.identity(tokenId)).recordId, recordId);
+  assert.equal(await snapshot.identity(secondId), null);
+  await assert.rejects(linkCall(proof), /invalid signature/);
+  await b.send(b.c.identityRegistry, erc8004, "transferFrom", [owner, otherOwner, tokenId], owner);
+  assert.equal((await (await connect(b.c)).identity(tokenId)).current, false);
+  await linkCall(await signedLink(secondId));
+  assert.equal(await (await connect(b.c)).identity(tokenId), null);
+  await b.send(b.c.identityLinks, links, "unlink", [secondId], owner);
+  assert.equal(await (await connect(b.c)).identityForAgent(listing.id), null);
+  await linkCall(await signedLink(secondId));
+  await b.send(b.c.registry, mirror, "setVerifier", [ghost, false]);
+  assert.equal((await (await connect(b.c)).identity(secondId)).current, false);
+  await b.send(b.c.registry, mirror, "setVerifier", [ghost, true]);
+  assert.equal((await (await connect(b.c)).identity(secondId)).current, true);
+  console.log(
+    "Linked",
+    listing.id,
+    "to ERC-8004 ID",
+    String(secondId),
+    forkBase ? "on a local fork of the official Base Sepolia registry." : "on the offline Base fixture.",
+  );
+
+  const tapKid = "22222222-3333-4444-8555-666666666666";
+  const tap = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  await observe(
+    tapKid,
+    {
+      agent: { agentType: "known" },
+      key: {
+        id: tapKid,
+        status: "active",
+        algorithm: "ecdsa-p256-sha256",
+        publicKeyJwk: tap.publicKey.export({ format: "jwk" }),
+        expirationDate: "2099-01-01T00:00:00Z",
+      },
+    },
+    84532,
+    2,
+  );
+  const tapId = await mint();
+  const tapReq = identityRequest(b.c, tapId, owner, 0n, 2);
+  const tapProof = visaProof(tapReq, keyAttestation(tapReq, tapKid, tap.privateKey));
+  await linkCall([tapId, 2, ...tapProof]);
+  const tapSnapshot = await connect(b.c);
+  const tapRecord = await tapSnapshot.record(keyId(2, tapKid));
+  assert.equal((await tapSnapshot.identityForRecord(tapRecord)).tokenId, tapId);
+  assert.equal((await tapSnapshot.identity(tapId)).current, true);
+  await assert.rejects(
+    b.reader.simulateContract({
+      address: f,
+      abi: faucet.abi,
+      functionName: "claim",
+      args: [tapKid, owner, tapProof[1]],
+    }),
+    /ineligible key/,
+  );
+  console.log(
+    "Linked a distinct P-256 TAP key to ERC-8004 ID",
+    String(tapId),
+    "and checked CLI-only faucet eligibility.",
+  );
+
   const authority = await b.call(f, faucet, "AUTHORITY");
   const path = await b.call(f, faucet, "claimPath");
   const recipient = b.accounts[5];
   const request = claimRequest("https://" + authority + path, recipient);
   const before = await b.reader.getBalance({ address: recipient });
-  const headers = {
-    "content-digest": "sha-256=:" + Buffer.from(request.body_sha256, "base64url").toString("base64") + ":",
-  };
-  const fields = {
-    "@method": "POST",
-    "@scheme": "https",
-    "@authority": authority,
-    "@path": path,
-    "@query": "?",
-    "content-digest": headers["content-digest"],
-    accept: "*/*",
-    "content-type": "application/json",
-    "signature-agent": '"https://agenticdirectory.visa.com"',
-  };
-  const covered = Object.keys(fields)
-    .map((k) => '"' + k + '"')
-    .join(" ");
-  const now = Math.floor(Date.now() / 1000);
-  const params =
-    "(" +
-    covered +
-    ");created=" +
-    now +
-    ";expires=" +
-    (now + 60) +
-    ';keyid="' +
-    kid +
-    '";alg="ed25519";nonce="' +
-    randomBytes(32).toString("base64") +
-    '";tag="agent-browser-auth"';
-  const base = [
-    ...Object.entries(fields).map(([k, v]) => '"' + k + '": ' + v),
-    '"@signature-params": ' + params,
-  ].join("\n");
-  headers["signature-input"] = "sig2=" + params;
-  headers.signature = "sig2=:" + sign(null, Buffer.from(base), privateKey).toString("base64") + ":";
-  const args = claimArgs(request, recipient, { ok: true, request, headers });
+  const attestation = keyAttestation(request, kid, privateKey);
+  const args = claimArgs(request, recipient, attestation);
   const relayer = b.accounts[7];
   const options = { address: f, abi: faucet.abi, functionName: "claim", account: relayer };
   const simulate = (args) => b.reader.simulateContract({ ...options, args });
   await assert.rejects(simulate([kid, b.accounts[6], args[2]]), /invalid signature/);
   const other = generateKeyPairSync("ed25519");
-  const wrongHeaders = {
-    ...headers,
-    signature: "sig2=:" + sign(null, Buffer.from(base), other.privateKey).toString("base64") + ":",
-  };
   await assert.rejects(
-    simulate(claimArgs(request, recipient, { ok: true, request, headers: wrongHeaders })),
+    simulate(claimArgs(request, recipient, keyAttestation(request, kid, other.privateKey))),
     /invalid signature/,
   );
+  const unpaid = await b.reader.request({ method: "evm_snapshot" });
   const checked = await simulate(args);
   const paid = await b.receipt(await b.writer.writeContract(checked.request));
   assert.equal(
@@ -239,6 +311,42 @@ try {
     "Transaction:",
     paid.transactionHash,
   );
+  if (process.argv.includes("--check")) {
+    // Exercise the standalone download from a directory without a checkout or node_modules.
+    await b.reader.request({ method: "evm_revert", params: [unpaid] });
+    const runner = resolve(tmp, "agent.mjs"),
+      manifest = resolve(tmp, "deployments.json");
+    await writeFile(manifest, JSON.stringify({ source: g.c, base: b.c, faucet: f }));
+    execFileSync(process.execPath, ["scripts/explorer.mjs"], {
+      env: { ...process.env, REGISTRY_EXPLORER_OUT: tmp, REGISTRY_DEPLOYMENTS: manifest },
+    });
+    const walletKey = generatePrivateKey(),
+      account = privateKeyToAccount(walletKey);
+    await b.receipt(await b.writer.sendTransaction({ to: account.address, value: parseEther("1") }));
+    const invoke = (...commands) =>
+      JSON.parse(
+        execFileSync(process.execPath, [runner, ...commands], {
+          cwd: tmp,
+          encoding: "utf8",
+          env: { ...process.env, DEMO_WALLET_KEY: walletKey },
+          stdio: ["ignore", "pipe", "inherit"],
+        }),
+      );
+    const registered = invoke("register", "Local demo agent");
+    const id = String(registered.tokenId),
+      signed = resolve(tmp, "attestation.json");
+    const linkRequest = invoke("link-request", "tap", id);
+    await writeFile(signed, JSON.stringify(keyAttestation(linkRequest, tapKid, tap.privateKey)));
+    assert.equal(invoke("link", "tap", id, tapKid, signed).identity.current, true);
+    assert.equal(invoke("status", "tap", tapKid).identity.tokenId, id);
+    const payout = invoke("claim-request", recipient);
+    await writeFile(signed, JSON.stringify(keyAttestation(payout, kid, privateKey)));
+    const payoutResult = invoke("claim", recipient, signed);
+    assert.equal(payoutResult.recipient.toLowerCase(), recipient.toLowerCase());
+    console.log(
+      "The downloadable client registered, linked a TAP identity, and claimed with a separate Visa CLI signature.",
+    );
+  }
   if (process.argv.includes("--live-sample")) {
     const sample = "cc4d9905-a79e-4d73-b21a-148cabadc1aa";
     const response = await fetch("https://auth.visacli.sh/v1/tap/registry/keys/" + sample, {
@@ -260,7 +368,7 @@ try {
     await writeFile(config, JSON.stringify({ source: g.c, base: b.c, faucet: f }));
     const preview = spawn(process.execPath, ["scripts/explorer.mjs", "--serve"], {
       stdio: "inherit",
-      env: { ...process.env, REGISTRY_DEPLOYMENTS: config },
+      env: { ...process.env, REGISTRY_DEPLOYMENTS: config, REGISTRY_EXPLORER_OUT: resolve(tmp, "explorer") },
     });
     children.push(preview);
     await once(preview, "exit");

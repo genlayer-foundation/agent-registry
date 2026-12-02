@@ -1,12 +1,7 @@
 import { readFile, writeFile, rename } from "node:fs/promises";
 import { closeSync, openSync, unlinkSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
-import {
-  createAccount,
-  createClient,
-  deriveExternalMessageCallKey,
-  encodeExternalMessageFeeParams,
-} from "genlayer-js";
+import { createAccount, createClient } from "genlayer-js";
 import { testnetBradbury } from "genlayer-js/chains";
 import {
   createWalletClient,
@@ -18,10 +13,10 @@ import {
   pad,
   parseAbi,
   parseEther,
-  toFunctionSelector,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { clientFor, connect, keyId } from "../explorer/registry.js";
+import { observe } from "../examples/observe.mjs";
 import { createPublicKey } from "node:crypto";
 
 const [mode = "check", arg] = process.argv.slice(2);
@@ -142,14 +137,14 @@ async function artifact(file, name) {
   return JSON.parse(await readFile(new URL("../out/" + file + ".sol/" + name + ".json", import.meta.url)));
 }
 async function deploy(name, field, contract, args, value = 0n) {
-  const holder = field === "registry" ? config[name] : config;
+  const holder = field === "registry" || field === "identityLinks" ? config[name] : config;
   if (holder[field]) {
     if (!(await client[name].getCode({ address: holder[field] })))
       throw Error("Missing bytecode at " + holder[field]);
     return;
   }
-  const a = await artifact(contract === "VisaAgentFaucet" ? contract : "AgentRegistry", contract);
-  const hash = await once(contract, () =>
+  const a = await artifact(contract.startsWith("Visa") ? contract : "AgentRegistry", contract);
+  const hash = await once(field === "identityLinks" ? name + ":VisaIdentityLinks" : contract, () =>
     wallet[name].deployContract({ abi: a.abi, bytecode: a.bytecode.object, args, value }),
   );
   holder[field] = (await receipt(name, hash)).contractAddress;
@@ -216,6 +211,12 @@ if (mode === "deploy") {
       }),
     );
   }
+  for (const name of ["base", "source"]) {
+    const chain = config[name];
+    if (chain.identityRegistry) {
+      await deploy(name, "identityLinks", "VisaIdentityLinks", [chain.registry, chain.identityRegistry]);
+    }
+  }
   // 10 claims of 0.00001 Base Sepolia ETH each.
   await deploy(
     "base",
@@ -229,49 +230,56 @@ if (mode === "deploy") {
   if (!config.verifier || !config.base.registry) throw Error("Run deploy first");
   if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(arg || ""))
     throw Error("Supply a lowercase production Visa CLI key UUID");
-  const url = "https://auth.visacli.sh/v1/tap/registry/keys/" + arg;
+  const requested = process.argv[4] || "cli";
+  const profiles = { cli: [1], tap: [2], both: [1, 2] }[requested];
+  if (!profiles) throw Error("Choose cli, tap or both.");
+  const jobs = [];
+  for (const profile of profiles) jobs.push(await submitObservation(profile));
+  for (const job of jobs) await confirmDelivery(job);
+}
+
+async function submitObservation(profile) {
+  const url =
+    (profile === 1
+      ? "https://auth.visacli.sh/v1/tap/registry/keys/"
+      : "https://agenticdirectory.visa.com/.well-known/jwks/keys/") + arg;
   const response = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(20000) });
   if (!response.ok) throw Error("Visa lookup returned HTTP " + response.status);
   const listing = await response.json();
-  const key = listing.keys?.find((k) => k.id === arg);
+  const key = profile === 1 ? listing.keys?.find((k) => k.id === arg) : listing.key;
   if (
-    !listing.isActive ||
-    listing.simulated ||
-    key?.status !== "active" ||
-    key.directory?.directoryOrigin !== "https://agenticdirectory.visa.com"
+    key?.id !== arg ||
+    key.status !== "active" ||
+    (profile === 1
+      ? !listing.isActive ||
+        listing.simulated ||
+        key.directory?.directoryOrigin !== "https://agenticdirectory.visa.com"
+      : !["known", "trusted"].includes(listing.agent?.agentType))
   )
     throw Error("Expected an active production listing");
-  const jwk = createPublicKey(Buffer.from(key.publicKey, "base64")).export({ format: "jwk" });
-  const expectedKey = "0x" + Buffer.from(jwk.x, "base64url").toString("hex");
-  const label = "verify:" + arg;
+  const jwk =
+    profile === 1
+      ? createPublicKey(Buffer.from(key.publicKey, "base64")).export({ format: "jwk" })
+      : key.publicKeyJwk;
+  const expectedKey =
+    "0x" +
+    Buffer.concat([jwk.x, ...(jwk.y ? [jwk.y] : [])].map((part) => Buffer.from(part, "base64url"))).toString(
+      "hex",
+    );
+  const label = "verify:" + (profile === 1 ? "" : "tap:") + arg;
   if (!progress[label + ":start"]) {
     progress[label + ":start"] = (await client.source.getBlockNumber()).toString();
     await save(progressPath, progress);
   }
   const hash = await once(label, async () => {
-    const gasLimit = 2000000n,
-      maxGasPrice = 4n * (await client.source.getGasPrice());
-    const messageAllocations = [
-      {
-        messageType: 0,
-        onAcceptance: false,
-        recipient: config.source.registry,
-        callKey: deriveExternalMessageCallKey(toFunctionSelector("publish(bytes,uint32,address)")),
-        budget: gasLimit * maxGasPrice,
-        feeParams: encodeExternalMessageFeeParams({ gasLimit, maxGasPrice }),
-      },
-    ];
-    const { distribution, feeValue } = await gl.estimateTransactionFees({ messageAllocations });
-    return gl.writeContract({
-      address: config.verifier,
-      functionName: "verify",
-      args: [1, arg, 84532],
-      value: BigInt(process.env.RELAY_BUDGET_WEI || 0),
-      fees: { distribution, feeValue, messageAllocations },
-    });
+    return observe(gl, client.source, config, profile, arg, BigInt(process.env.RELAY_BUDGET_WEI || "0"));
   });
+  return { profile, label, expectedKey, listing, hash };
+}
+
+async function confirmDelivery({ profile, label, expectedKey, listing, hash }) {
   const tx = await genReceipt(hash, "finalized");
-  const id = keyId(1, arg);
+  const id = keyId(profile, arg);
   let cursor = BigInt(progress[label + ":start"]),
     dispatch;
   // Search after submission and correlate the specific request's observation timestamp on chain.
@@ -330,7 +338,7 @@ if (mode === "deploy") {
     !remote?.current ||
     remote.revision !== dispatch.args.revision ||
     remote.observation.publicKey !== expectedKey ||
-    remote.observation.agentId !== listing.id ||
+    remote.observation.agentId !== (profile === 1 ? listing.id : "") ||
     remote.observation.directory !== 1 ||
     remote.verifier.toLowerCase() !== config.verifier.toLowerCase()
   )

@@ -1,9 +1,8 @@
-import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { createPublicClient, createWalletClient, encodeFunctionData, http, parseAbi } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { baseSepolia } from "viem/chains";
-import { claimArgs, claimRequest } from "./proof.mjs";
+import { attest, claimArgs, claimRequest } from "./proof.mjs";
 
 const [recipient, mode] = process.argv.slice(2);
 if (!recipient || (mode !== undefined && mode !== "--send"))
@@ -30,16 +29,7 @@ if (mode === "--send" && !process.env.FAUCET_RELAYER_KEY)
   throw Error("Set FAUCET_RELAYER_KEY to pay Base Sepolia gas");
 const payer = mode === "--send" ? privateKeyToAccount(process.env.FAUCET_RELAYER_KEY) : undefined;
 const request = claimRequest("https://" + authority + path, recipient);
-const visaEnv = { ...process.env };
-delete visaEnv.FAUCET_RELAYER_KEY;
-delete visaEnv.REGISTRY_DEPLOYER_KEY;
-const attestation = JSON.parse(
-  execFileSync("visa-tool", ["attest_http_request", JSON.stringify(request)], {
-    encoding: "utf8",
-    env: visaEnv,
-  }),
-);
-const args = claimArgs(request, recipient, attestation);
+const args = claimArgs(request, recipient, attest(request));
 const call = { ...contract, functionName: "claim", args };
 await client.simulateContract({ ...call, account: payer?.address });
 if (payer) {

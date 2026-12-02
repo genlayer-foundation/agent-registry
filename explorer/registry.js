@@ -1,4 +1,14 @@
-import { createPublicClient, encodeAbiParameters, http, keccak256, parseAbi } from "viem";
+import {
+  createPublicClient,
+  encodeAbiParameters,
+  getAddress,
+  http,
+  keccak256,
+  maxUint256,
+  parseAbi,
+  stringToHex,
+  zeroAddress,
+} from "viem";
 
 export const registryAbi = parseAbi([
   "struct Observation { uint8 profile; string kid; uint64 observedAt; uint64 expiresAt; uint8 keyType; bytes publicKey; string agentId; uint8 directory; }",
@@ -11,8 +21,28 @@ export const registryAbi = parseAbi([
   "function allowedVerifier(address) view returns (bool)",
 ]);
 
+export const identityAbi = parseAbi([
+  "function ownerOf(uint256 tokenId) view returns (address)",
+  "function register() returns (uint256)",
+  "function transferFrom(address from,address to,uint256 tokenId)",
+  "event Transfer(address indexed from,address indexed to,uint256 indexed tokenId)",
+]);
+export const linksAbi = parseAbi([
+  "function identityRegistry() view returns (address)",
+  "function registry() view returns (address)",
+  "function sequence(uint256 tokenId) view returns (uint256)",
+  "function tokenFor(bytes32 agentHash) view returns (bool,uint256)",
+  "struct Link { address owner; bytes32 agentHash; bytes32 recordId; bytes32 keyHash; }",
+  "function resolve(uint256 tokenId) view returns (Link,bool)",
+]);
+export function parseTokenId(input) {
+  if (!/^[0-9]{1,78}$/.test(input) || BigInt(input) > maxUint256)
+    throw Error("Enter a decimal ERC-8004 token ID.");
+  return BigInt(input);
+}
+
 export const pageSize = 10;
-export const profileName = (profile) => (profile === 1 ? "Visa CLI" : "Visa Agent Directory");
+export const profileName = (profile) => (profile === 1 ? "Visa CLI" : "Visa TAP");
 export function keyId(profile, kid) {
   return keccak256(encodeAbiParameters([{ type: "uint8" }, { type: "string" }], [profile, kid]));
 }
@@ -70,5 +100,41 @@ export async function connect(chain) {
     }
     return matches;
   }
-  return { block, record, page, forAgent };
+  const readLink = (functionName, args = []) =>
+    client.readContract({
+      address: chain.identityLinks,
+      abi: linksAbi,
+      functionName,
+      args,
+      blockNumber: block.number,
+    });
+  let identityConfig;
+  function checkIdentityConfig() {
+    if (!chain.identityLinks || !chain.identityRegistry)
+      throw Error("ERC-8004 links are unavailable on this network.");
+    identityConfig ??= Promise.all([readLink("registry"), readLink("identityRegistry")]).then(
+      ([visa, identities]) => {
+        if (visa !== getAddress(chain.registry) || identities !== getAddress(chain.identityRegistry))
+          throw Error("Identity links use different registries on this network.");
+      },
+    );
+    return identityConfig;
+  }
+  async function identity(tokenId) {
+    await checkIdentityConfig();
+    const [l, current] = await readLink("resolve", [tokenId]);
+    return l.owner === zeroAddress ? null : { ...l, current, tokenId };
+  }
+  async function identityForRecord(r) {
+    return r.observation.profile === 2 ? identityForSubject(r.id) : identityForAgent(r.observation.agentId);
+  }
+  async function identityForAgent(agentId) {
+    return agentId ? identityForSubject(keccak256(stringToHex(agentId))) : null;
+  }
+  async function identityForSubject(hash) {
+    await checkIdentityConfig();
+    const [exists, tokenId] = await readLink("tokenFor", [hash]);
+    return exists ? identity(tokenId) : null;
+  }
+  return { block, record, page, forAgent, identity, identityForAgent, identityForRecord };
 }

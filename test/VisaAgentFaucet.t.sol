@@ -3,6 +3,7 @@ pragma solidity ^0.8.28;
 
 import {GenLayerAgentRegistry, Observation} from "../src/AgentRegistry.sol";
 import {IMailbox} from "../src/Hyperlane.sol";
+import {VisaSignedAction} from "../src/VisaSignedAction.sol";
 import {VisaAgentFaucet} from "../src/VisaAgentFaucet.sol";
 import {Vm} from "./AgentRegistry.t.sol";
 
@@ -40,8 +41,8 @@ contract VisaAgentFaucetTest {
         registry.publish(abi.encode(o), 0, address(this));
     }
 
-    function proof() internal pure returns (VisaAgentFaucet.Proof memory) {
-        return VisaAgentFaucet.Proof(1000, 1050, bytes32(uint256(5)), false, R, S);
+    function proof() internal pure returns (VisaSignedAction.Proof memory) {
+        return VisaSignedAction.Proof(1000, 1050, bytes32(uint256(5)), false, R, S);
     }
 
     function testPermissionlessClaimPaysSignedRecipientOnceAcrossKeys() external {
@@ -68,7 +69,7 @@ contract VisaAgentFaucetTest {
     }
 
     function testNonceAndLifetimeAreSignedAndChecked() external {
-        VisaAgentFaucet.Proof memory edited = proof();
+        VisaSignedAction.Proof memory edited = proof();
         edited.nonce = bytes32(uint256(6));
         vm.expectRevert("invalid signature");
         faucet.claim(KID, TO, edited);
@@ -107,7 +108,7 @@ contract VisaAgentFaucetTest {
     }
 
     function testNoncanonicalScalarRejected() external {
-        VisaAgentFaucet.Proof memory edited = proof();
+        VisaSignedAction.Proof memory edited = proof();
         edited.s = bytes32(type(uint256).max);
         vm.expectRevert("invalid signature");
         faucet.claim(KID, TO, edited);
