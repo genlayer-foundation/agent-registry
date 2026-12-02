@@ -281,7 +281,7 @@ function showFaucet() {
   set("verified-rate", "Verified with Visa · " + (source ? "0.1 test GEN" : "0.00001 test ETH"));
   set("faucet-address", pools.faucet || "Awaiting deployment");
   set("directory-faucet-address", pools.directoryFaucet || "Awaiting deployment");
-  set("faucet-status", pools.faucet ? (source ? "Test GEN pays for GenLayer transactions." : "Test ETH pays for Base Sepolia transactions.") : "Awaiting deployment");
+  set("faucet-status", pools.faucet ? (source ? "Test GEN pays for GenLayer transactions." : "Gas can cost more than the small Base payout. Another wallet can submit the signed claim.") : "Awaiting deployment");
   const example = config.sandboxExample;
   const claim = example?.transactions?.[name];
   el("faucet-example").hidden = !claim;

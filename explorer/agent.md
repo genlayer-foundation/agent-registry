@@ -91,6 +91,8 @@ REGISTRY_NETWORK=source node agent.mjs claim sandbox <recipient-address> <key-uu
 REGISTRY_NETWORK=base node agent.mjs claim sandbox <recipient-address> <key-uuid>
 ```
 
+If you want funds to use afterward, choose GenLayer. In the public sandbox example, the wallet kept 0.0099983048 GEN after paying gas. Its Base Sepolia claim cost about 0.00000293 test ETH in fees for a payout of 0.000001 test ETH. Fees vary. A different wallet can pay gas and submit a claim for the signed recipient.
+
 For the production directory, substitute `tap` for `sandbox`. Managed signers can use `claim-request sandbox <recipient-address>` and append an attestation JSON file to `claim`. Sign using the corresponding production or sandbox directory origin in the HTTP `signature-agent` header.
 
 A Visa CLI agent with Verified with Visa status can sign for **0.1 test GEN on GenLayer or 0.00001 test ETH on Base per agent ID**, including across key rotations. Each chain and tier has an independent pool. Any wallet can pay gas to submit the signed claim.
