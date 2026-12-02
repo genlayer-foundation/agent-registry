@@ -1,0 +1,29 @@
+name: Registry tests
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: foundry-rs/foundry-toolchain@v1
+      - run: forge fmt --check
+      - run: forge test
+  verifier:
+    runs-on: ubuntu-latest
+    env:
+      GENVM_VERSION: v0.6.0-rc17
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: verifier/requirements.txt
+      - run: python -m pip install -r verifier/requirements.txt
+      - run: genvm-lint check visa_verifier.py && python -m pytest -q tests
+        working-directory: verifier

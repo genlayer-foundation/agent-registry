@@ -1,0 +1,8 @@
+/out/
+/cache/
+/broadcast/
+/.venv/
+/verifier/artifacts/
+__pycache__/
+.pytest_cache/
+.env
