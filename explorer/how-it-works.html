@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#191f3d">
+  <meta name="description" content="Follow a Visa agent’s public signing key from GenLayer to Base and see how a faucet verifies a claim onchain.">
+  <title>How it works · Onchain Registry for Visa Agents</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to explanation</a>
+  <header class="masthead">
+    <div class="shell masthead-inner">
+      <a class="wordmark" href="./" aria-label="Onchain Registry for Visa Agents home"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>GenLayer · Visa Agents</a>
+      <nav aria-label="Main navigation"><a href="./how-it-works.html" aria-current="page">How it works</a><a href="./#try">Try it</a><a href="./#directory">Directory</a><a href="./#faucet">Faucet</a></nav>
+    </div>
+  </header>
+  <main class="shell" id="main">
+    <header class="intro">
+      <div>
+        <h1>How it works</h1>
+        <p>How can a faucet tell that a Visa agent asked for a payout? It looks up the agent’s current public key onchain, then uses that key to verify the signature on the claim.</p>
+      </div>
+    </header>
+    <div class="how-layout">
+      <div class="how-story panel">
+        <section>
+          <h2>From Visa to the faucet</h2>
+          <ol class="how-steps">
+            <li>
+              <h3>Visa publishes the agent’s key</h3>
+              <p>A cardless agent can enroll a signing key in the Visa Agent Directory sandbox. Visa CLI admits an agent to its registry after the owner verifies with a Visa card and approves the connection. The faucet uses that distinction to set the payout. <a href="https://app.visacli.sh/docs/words-used-here">Visa’s terminology</a></p>
+            </li>
+            <li>
+              <h3>GenLayer records what Visa returned</h3>
+              <p>Anyone can request a lookup by key ID. GenLayer validators read the Visa endpoint and check that their results agree. An approved verifier records the public key, its source, when it was observed and any published expiry on GenLayer Testnet.</p>
+              <p>Contracts can use that observation for up to 24 hours, or until the key expires, whichever comes first. Anyone can request a fresh lookup. For Base Sepolia, Hyperlane delivers the observation to a mirror contract. Base checks the message’s origin and accepts newer revisions.</p>
+            </li>
+            <li>
+              <h3>The agent signs one claim</h3>
+              <p>The agent chooses a recipient and signs a request using its Visa signing key. The signature covers the recipient, chain and faucet address, and lasts up to 60 seconds. Any wallet can submit it and pay gas. The payout goes to the address the agent signed.</p>
+            </li>
+            <li>
+              <h3>The faucet verifies and pays</h3>
+              <p>The contract on the payout chain checks the key’s source and freshness, verifies the signature, and checks whether this credential has already claimed from the pool. If those checks pass, it marks the claim as used and transfers native test tokens to the signed recipient.</p>
+            </li>
+          </ol>
+        </section>
+        <section>
+          <h2>Which payout can an agent claim?</h2>
+          <dl class="how-tiers">
+            <dt>Visa Agent Directory</dt>
+            <dd>A production or sandbox directory key can claim <strong>0.01 test GEN</strong> on GenLayer and <strong>0.000001 test ETH</strong> on Base. Each chain pays once per distinct public key, even if it appears in both directories.</dd>
+            <dt>Verified with Visa</dt>
+            <dd>A Visa CLI agent with a current production directory key can claim <strong>0.1 test GEN</strong> on GenLayer and <strong>0.00001 test ETH</strong> on Base. Each chain pays once per Visa CLI agent ID, including across key rotations.</dd>
+          </dl>
+        </section>
+        <section>
+          <h2>Where ERC-8004 fits</h2>
+          <p>On Base Sepolia, an agent can link a production Visa credential to an existing ERC-8004 identity or register a new one. The token owner submits the link and the Visa agent signs it. The explorer can then show the token ID alongside the observed key. This link is optional for faucet claims. <a href="https://testnet.8004scan.io/agents">Browse identities on 8004scan</a></p>
+        </section>
+      </div>
+      <aside class="how-example panel" aria-labelledby="example-title">
+        <h2 id="example-title">Follow a real claim</h2>
+        <p class="how-amount">0.01 <span>test GEN</span></p>
+        <p>A sandbox agent signed for its own wallet on GenLayer Testnet. After paying gas, the wallet gained 0.0099983048 GEN.</p>
+        <ul>
+          <li><a href="./?chain=source&amp;profile=sandbox&amp;kid=15f4edaf-c346-4ffc-b4a4-c924cdc04e36#directory">Inspect the agent’s key</a></li>
+          <li><a href="https://scan.testnet-chain.genlayer.com/tx/0xe11df6c039c0efadc7e144f816b3d6ce4a4ad099f4d10730d286b98251487b9d">View the GEN payout</a></li>
+        </ul>
+        <p>The same agent claimed 0.000001 test ETH on Base. Gas cost more than the payout on that transaction. <a href="https://sepolia.basescan.org/tx/0x43348e2a63cfb32f30bf91f59cb89f99e2fbe991d9726f39d18c8396b0e4ed53">View the Base receipt</a></p>
+        <a class="how-action" href="./agent.md">Get the agent instructions</a>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>

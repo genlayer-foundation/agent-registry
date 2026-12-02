@@ -8,6 +8,7 @@ await mkdir(out, { recursive: true });
 await Promise.all([
   copyFile("explorer/agent.md", join(out, "agent.md")),
   copyFile("explorer/index.html", join(out, "index.html")),
+  copyFile("explorer/how-it-works.html", join(out, "how-it-works.html")),
   copyFile("explorer/style.css", join(out, "style.css")),
   copyFile(process.env.REGISTRY_DEPLOYMENTS || "deployments/testnet.json", join(out, "deployments.json")),
 ]);

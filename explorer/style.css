@@ -25,6 +25,7 @@ button, select, summary { cursor: pointer; }
 .mark i:last-child { top:1.26rem; background: #718de5; }
 nav { display: flex; gap: clamp(.85rem, 2vw, 1.65rem); }
 nav a { font-size: .9rem; color: #e1e6ff; text-decoration: none; }
+nav a[aria-current="page"] { color: white; text-decoration: underline; text-underline-offset: .35em; }
 main { padding-bottom: 3rem; }
 .intro { display: flex; justify-content: space-between; align-items: end; gap: 1.5rem; padding-block: clamp(2.15rem, 5vw, 4rem) 1.65rem; }
 h1, h2, h3, p { margin: 0; }
@@ -130,3 +131,24 @@ td small { display: block; color: var(--muted); font: .72rem var(--mono); overfl
 .agent-actions { display: grid; flex: none; justify-items: start; gap: .45rem; font-size: .9rem; }
 #copy-status:empty { display: none; }
 @media (max-width: 43rem) { .agent-guide { display: grid; } .agent-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .8rem; } }
+
+.how-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(17rem, 1fr); align-items: start; gap: 1.25rem; }
+.how-story, .how-example { padding: clamp(1.25rem, 3vw, 2.25rem); }
+.how-story section + section { margin-top: 1.6rem; padding-top: 1.6rem; border-top: 1px solid var(--line); }
+.how-story p, .how-story dd, .how-example p { line-height: 1.65; }
+.how-story h2 + p, .how-steps p { margin-top: .55rem; }
+.how-steps { padding-left: 1.55rem; margin: 1.35rem 0 0; }
+.how-steps li { padding-left: .35rem; }
+.how-steps li + li { margin-top: 1.25rem; }
+.how-steps li::marker { color: var(--blue); font-weight: 650; }
+.how-tiers { margin: 1rem 0 0; }
+.how-tiers dt { font-weight: 650; }
+.how-tiers dd { margin: .25rem 0 1rem; }
+.how-tiers dd:last-child { margin-bottom: 0; }
+.how-example { background: #e8edf8; border-color: #ced8ed; }
+.how-example .how-amount { margin: .85rem 0 .45rem; color: var(--blue); font-size: 2.25rem; font-weight: 650; line-height: 1.2; }
+.how-amount span { font-size: 1.15rem; }
+.how-example ul { padding-left: 1.25rem; margin-block: .8rem 1rem; }
+.how-action { display: inline-block; margin-top: 1.25rem; font-weight: 600; }
+@media (max-width: 48rem) { .how-layout { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 28rem) { .masthead nav { flex-wrap: wrap; } }
