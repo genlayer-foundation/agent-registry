@@ -52,13 +52,14 @@ export function keyId(profile, kid) {
   return keccak256(encodeAbiParameters([{ type: "uint8" }, { type: "string" }], [profile, kid]));
 }
 
-export function clientFor(chain) {
-  return createPublicClient({ transport: http(chain.rpc, { timeout: 12000, retryCount: 1 }) });
+export function clientFor(chain, batch) {
+  return createPublicClient({ batch, transport: http(chain.rpc, { timeout: 12000, retryCount: 3, retryDelay: 1000 }) });
 }
 
 export async function connect(chain) {
   if (!chain.registry) throw Error("Set a registry address for this network to read its observations.");
-  const client = clientFor(chain);
+  // Read each group of directory rows in one eth_call, even on chains without a Multicall3 deployment.
+  const client = clientFor(chain, { multicall: { deployless: true } });
   if ((await client.getChainId()) !== chain.chainId) throw Error("The RPC returned a different chain ID.");
   const block = await client.getBlock();
   const read = (functionName, args = []) =>

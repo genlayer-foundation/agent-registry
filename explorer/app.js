@@ -296,12 +296,12 @@ function showFaucet() {
 el("payout-network").onchange = showFaucet;
 showFaucet();
 await refresh();
-if (params.has("token") && snapshot && chainConfig().identityLinks) {
+if (params.has("token") && chainConfig().identityLinks) {
   el("profile").value = "identity";
   el("profile").onchange();
   el("kid").value = params.get("token");
   el("lookup").requestSubmit();
-} else if (snapshot && ["cli", "tap", "sandbox"].includes(params.get("profile")) && params.get("kid")?.length <= 128) {
+} else if (["cli", "tap", "sandbox"].includes(params.get("profile")) && params.get("kid")?.length <= 128) {
   el("profile").value = { cli: "1", tap: "2", sandbox: "3" }[params.get("profile")];
   el("profile").onchange();
   el("kid").value = params.get("kid");
