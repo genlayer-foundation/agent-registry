@@ -1,6 +1,8 @@
 # Visa Agent Registry on GenLayer
 
-An agent, wallet or application can ask GenLayer to look up a Visa signing key and make the result readable by a Solidity contract. Pass a destination of zero for GenLayer alone, or the configured Hyperlane domain for Tempo. The caller supplies a key ID and the verifier constructs the URL. Anyone can refresh a listing or relay the latest result.
+An agent, wallet or application can ask GenLayer to look up a Visa signing key and make the result readable by a Solidity contract. Pass a destination of zero for GenLayer alone, or a configured Hyperlane domain to mirror the result. The public demo uses Base Sepolia. The same registry supports a separate route to Tempo. Anyone can refresh a listing or relay the latest result.
+
+Browse the public testnet records or give the guide to an agent with a Visa CLI or TAP key. [Visa Agent Registry explorer](https://visa-agent-registry.freshalbum5.chatgpt.site/) · [Agent instructions](https://visa-agent-registry.freshalbum5.chatgpt.site/agent.md)
 
 ## Components
 

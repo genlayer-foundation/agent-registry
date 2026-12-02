@@ -4,7 +4,9 @@ import { createPrivateKey } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createClient } from "genlayer-js";
 import { testnetBradbury } from "genlayer-js/chains";
-import { createWalletClient, getAddress, http, parseAbi, parseEventLogs, zeroAddress } from "viem";
+import {
+  createWalletClient, encodeFunctionData, getAddress, http, parseAbi, parseEventLogs, zeroAddress,
+} from "viem";
 import { baseSepolia } from "viem/chains";
 import { privateKeyToAccount } from "viem/accounts";
 import { attest, claimArgs, claimRequest, identityRequest, visaProof } from "./faucet/proof.mjs";
@@ -18,6 +20,8 @@ const help = `Visa Agent Registry · testnets only · Node 22+
   register "<agent name>"              Mint a Base Sepolia ERC-8004 identity to your wallet
   link-request <cli|tap> <token-id>    Print the request for your Visa signing tool
   link <cli|tap> <token-id> <key-uuid> [attestation.json]
+  link-call <cli|tap> <token-id> <key-uuid> [attestation.json]
+                                       Prepare calldata for the token owner's wallet
   claim-request <recipient>            Print the Visa CLI faucet signing request
   claim <recipient> [attestation.json]
   Set DEMO_WALLET_KEY only in your local environment for transactions.
@@ -35,7 +39,8 @@ async function main() {
   const net = c[name],
     chain = name === "base" ? baseSepolia : testnetBradbury;
   if (!net.registry) throw Error("Visa registry awaiting deployment.");
-  if (["link", "link-request", "register"].includes(cmd) && (!net.identityRegistry || !net.identityLinks))
+  const linkCommand = ["link", "link-request", "link-call"].includes(cmd);
+  if ((linkCommand || cmd === "register") && (!net.identityRegistry || !net.identityLinks))
     throw Error("ERC-8004 links awaiting deployment on this chain.");
   if (cmd.startsWith("claim") && (!c.faucet || name !== "base"))
     throw Error("The faucet runs on Base Sepolia.");
@@ -62,7 +67,7 @@ async function main() {
     return receipt;
   };
   const profile = args[0] === "cli" ? 1 : args[0] === "tap" ? 2 : 0;
-  if (["status", "observe", "link-request", "link"].includes(cmd) && !profile)
+  if ((linkCommand || cmd === "status" || cmd === "observe") && !profile)
     throw Error("Choose cli or tap.");
   const uuid = (value) => {
     if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(value || ""))
@@ -109,15 +114,8 @@ async function main() {
   if (cmd === "register") {
     const name = args[0]?.trim();
     if (!name || name.length > 100) throw Error("Supply a public display name (1–100 characters).");
-    const registerAbi = parseAbi([
-      "function balanceOf(address) view returns (uint256)",
-      "function register(string agentURI) returns (uint256)",
-    ]);
+    const registerAbi = parseAbi(["function register(string agentURI) returns (uint256)"]);
     const owner = credential().address;
-    if ((await view(net.identityRegistry, registerAbi, "balanceOf", [owner])) > 0n)
-      throw Error(
-        "This wallet already owns an identity. Use its token ID for link; find it on testnet.8004scan.io.",
-      );
     const metadata = {
       type: "https://eips.ethereum.org/EIPS/eip-8004#registration-v1",
       name,
@@ -147,7 +145,7 @@ async function main() {
   }
   const proofStruct =
     "struct Proof { uint64 created; uint64 expires; bytes32 nonce; bool capitalizedAlgorithm; bytes32 r; bytes32 s; }";
-  if (cmd === "link" || cmd === "link-request") {
+  if (linkCommand) {
     const tokenId = parseTokenId(args[1]);
     const [owner, sequence, registry, identities] = await Promise.all([
       view(net.identityRegistry, identityAbi, "ownerOf", [tokenId]),
@@ -159,7 +157,8 @@ async function main() {
       throw Error("Registry configuration mismatch.");
     const req = identityRequest(net, tokenId, owner, sequence, profile);
     if (cmd === "link-request") return print(req);
-    if (credential().address !== owner) throw Error("Submit the link from the ERC-8004 owner's wallet.");
+    if (cmd === "link" && credential().address !== owner)
+      throw Error("Submit from the ERC-8004 owner's wallet or use link-call to prepare its transaction.");
     const kid = uuid(args[2]);
     const session = await connect(net);
     const record = await session.record(keyId(profile, kid));
@@ -176,12 +175,24 @@ async function main() {
         : keyAttestation(req, kid, createPrivateKey(await readFile(process.env.TAP_KEY_FILE || "")));
     const [signedKid, proof] = visaProof(req, response);
     if (signedKid !== kid) throw Error("Different Visa key signed the request.");
-    await submit({
+    const call = {
       address: net.identityLinks,
       abi: parseAbi([proofStruct, "function link(uint256,uint8,string,Proof)"]),
       functionName: "link",
       args: [tokenId, profile, kid, proof],
-    });
+    };
+    if (cmd === "link-call") {
+      await client.simulateContract({ ...call, account: owner });
+      return print({
+        chainId: net.chainId,
+        from: owner,
+        to: call.address,
+        value: "0",
+        data: encodeFunctionData(call),
+        expires: proof.expires,
+      });
+    }
+    await submit(call);
     return print({
       identity: await (await connect(net)).identity(tokenId),
       explorer: externalLink(tokenId),

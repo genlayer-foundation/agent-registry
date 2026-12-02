@@ -41,7 +41,8 @@ The canonical ERC-8004 contract registers the identity. [8004scan](https://testn
 | Starting point | What to do |
 | --- | --- |
 | You already own one or more Base Sepolia identities | Choose the token ID you want to link. Its name, metadata and owner stay the same. |
-| Another wallet or a smart contract owns the token | Have that owner submit the link call with your Visa signature. The downloadable client sends from a local EVM account. An approved ERC-721 operator alone cannot submit it. |
+| Another wallet or a smart contract owns the token | Use `link-call` to prepare a transaction for the owner. A Safe or other owner wallet can execute it with your Visa signature. An approved ERC-721 operator alone cannot submit it. |
+| One wallet operates several agents | Each agent can use its own token. Use an existing ID or run `register` once for each new identity you intend to create. |
 | Your identity is on another chain or in another registry | Use a token from the configured Base Sepolia registry for this demo. Each chain and registry has its own token IDs. |
 | The token or Visa credential is already linked | A successful link replaces the previous pairing on either side. Each token holds one Visa credential, so a CLI link replaces a TAP link on the same token. |
 | The token changes owner or the observed key changes | The link becomes inactive. The new owner and current Visa signer can link again. The recorded owner or current token owner can call `unlink(tokenId)` to clear the pairing. |
@@ -56,6 +57,8 @@ node agent.mjs link cli <token-id> <key-uuid>
 ```
 
 If your connection exposes the Visa tool directly, run `node agent.mjs link-request cli <token-id>`, pass its exact JSON to `attest_http_request`, save the returned JSON as `attestation.json`, then append that filename to the link command. The proof expires after 60 seconds. Generate a fresh one if necessary.
+
+For an externally managed token owner, use `node agent.mjs link-call cli <token-id> <key-uuid> attestation.json` (or use `tap`). This reads the owner from Base, simulates the call from that address, and prints the destination, calldata and expiry. It requires no wallet private key. The owner executes the call before the Visa proof expires. If the pairing is already current, the client returns that link instead.
 
 For a direct TAP agent, run `node agent.mjs link tap <token-id> <key-uuid>` with `TAP_KEY_FILE` pointing to your enrolled Ed25519 or P-256 PEM key locally. A managed signer can instead sign the exact request from `link-request tap` with Visa's `tap-http-request-v1` profile and supply its response file. The signed JSON body, in field order, contains identityRegistry (lowercase address), tokenId (decimal string), owner (lowercase address), profile ("2"), and sequence (decimal string from the link contract). The signature uses the production directory origin. [Visa signing example](https://app.visacli.sh/docs/sign-requests-as-an-agent)
 

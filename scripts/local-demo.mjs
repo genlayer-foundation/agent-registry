@@ -332,11 +332,18 @@ try {
           stdio: ["ignore", "pipe", "inherit"],
         }),
       );
+    const firstIdentity = invoke("register", "First agent in the same wallet");
     const registered = invoke("register", "Local demo agent");
+    assert.notEqual(firstIdentity.tokenId, registered.tokenId);
     const id = String(registered.tokenId),
       signed = resolve(tmp, "attestation.json");
     const linkRequest = invoke("link-request", "tap", id);
     await writeFile(signed, JSON.stringify(keyAttestation(linkRequest, tapKid, tap.privateKey)));
+    const prepared = invoke("link-call", "tap", id, tapKid, signed);
+    assert.equal(prepared.from, account.address);
+    assert.equal(prepared.to, b.c.identityLinks);
+    assert.equal(prepared.chainId, b.c.chainId);
+    assert.ok(prepared.data.startsWith("0x") && prepared.data.length > 10);
     assert.equal(invoke("link", "tap", id, tapKid, signed).identity.current, true);
     assert.equal(invoke("status", "tap", tapKid).identity.tokenId, id);
     const payout = invoke("claim-request", recipient);
