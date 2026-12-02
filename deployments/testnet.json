@@ -7,7 +7,9 @@
     "registry": "0x8f50790c625eb513103a46ca6ba0bdfa8a1736f1",
     "mailbox": "0x6Ee210B4c78D03cE422da56ccfA7f89e7bCfDc38",
     "identityRegistry": null,
-    "identityLinks": null
+    "identityLinks": null,
+    "faucet": "0x69bfd04a49f990637891700076fcc1f678df7e71",
+    "directoryFaucet": "0xf1281b59e701e56a98d37ace3c830127e9876467"
   },
   "base": {
     "name": "Base Sepolia",
@@ -21,5 +23,7 @@
     "identityLinks": "0xd84521c02581c7e1debe23b2bcbb47b0b8f50cd2"
   },
   "verifier": "0x5100CA1789779551e79092e0B3C9f594B28B2194",
-  "faucet": "0xea320305d5cb8dd273f086b894c655e7b708cf7a"
+  "faucet": "0xea320305d5cb8dd273f086b894c655e7b708cf7a",
+  "directoryFaucet": "0xee64658280958aa85d73aa3d71126701922128e5",
+  "sandboxVerifier": "0x219De0FD4f14BFc23804985ce1eF3927eE117B88"
 }

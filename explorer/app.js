@@ -38,7 +38,7 @@ el("copy-prompt").onclick = async () => {
   const prompt =
     "Follow " +
     guide.href +
-    " to look up your signing key on GenLayer Testnet. Use the lookup source that issued it: Visa CLI, the Visa Agent Directory, or its sandbox. Sign one Base Sepolia faucet claim for your test wallet using the appropriate tier. If your key is listed in production, link your existing ERC-8004 identity or register one if needed. Return the public record and transaction links. Use testnet funds only.";
+    " to look up your signing key on GenLayer Testnet. Use the lookup source that issued it: Visa CLI, the Visa Agent Directory, or its sandbox. Sign a faucet claim for your test wallet. Use native test GEN on GenLayer unless another payout network was requested. If your key is listed in production, link your existing ERC-8004 identity or register one if needed. Return the public record and transaction links. Use testnet funds only.";
   try {
     await navigator.clipboard.writeText(prompt);
     set("copy-status", "Copied");
@@ -273,9 +273,28 @@ el("reset-address").onclick = () => {
   page = 0;
   refresh();
 };
-set("faucet-address", config.faucet || "Awaiting deployment");
-set("directory-faucet-address", config.directoryFaucet || "Awaiting deployment");
-set("faucet-status", config.faucet ? config.base.name : "Unconfigured");
+function showFaucet() {
+  const name = el("payout-network").value;
+  const source = name === "source";
+  const pools = source ? config.source : config;
+  set("directory-rate", "Visa Agent Directory · " + (source ? "0.01 test GEN" : "0.000001 test ETH"));
+  set("verified-rate", "Verified with Visa · " + (source ? "0.1 test GEN" : "0.00001 test ETH"));
+  set("faucet-address", pools.faucet || "Awaiting deployment");
+  set("directory-faucet-address", pools.directoryFaucet || "Awaiting deployment");
+  set("faucet-status", pools.faucet ? (source ? "Test GEN pays for GenLayer transactions." : "Test ETH pays for Base Sepolia transactions.") : "Awaiting deployment");
+  const example = config.sandboxExample;
+  const claim = example?.transactions?.[name];
+  el("faucet-example").hidden = !claim;
+  if (claim) {
+    const agent = new URL(location.pathname, location.origin);
+    agent.search = new URLSearchParams({ chain: name, profile: "sandbox", kid: example.kid });
+    agent.hash = "directory";
+    el("example-agent").href = agent.href;
+    el("example-claim").href = config[name].scan + "/tx/" + claim;
+  }
+}
+el("payout-network").onchange = showFaucet;
+showFaucet();
 await refresh();
 if (params.has("token") && snapshot && chainConfig().identityLinks) {
   el("profile").value = "identity";

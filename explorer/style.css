@@ -52,6 +52,7 @@ button:disabled { color: #6a7589; background: #f4f6fa; border-color: #d6dbe4; cu
 .mono, .address-link, #address, #kid, code { font-family: var(--mono); }
 .address-link, .faucet-info .mono { display: block; overflow-wrap: anywhere; font-size: .88rem; }
 .faucet-info .mono + .label { margin-top: .65rem; }
+.faucet-example { grid-column: 1 / -1; font-size: .9rem; }
 .address-link:not([href]) { color: var(--muted); }
 #status, .settings { font-size: .9rem; }
 #status { color: var(--muted); margin: .75rem 0 .25rem; overflow-wrap: anywhere; }

@@ -33,6 +33,7 @@ const help = `Onchain Registry for Visa Agents · testnets only · Node 22+
   claim <recipient> [attestation.json]
   claim-request <tap|sandbox> <recipient>
   claim <tap|sandbox> <recipient> <key-uuid> [attestation.json]
+  REGISTRY_NETWORK=source selects native test GEN on GenLayer. Base Sepolia pays test ETH.
   Set DEMO_WALLET_KEY only in your local environment for transactions.
   CLI signing uses visa-tool or the supplied attest_http_request response.
   TAP signing uses a supplied response or the registered key at TAP_KEY_FILE.
@@ -52,8 +53,6 @@ async function main() {
   const linkCommand = ["link", "link-request", "link-call"].includes(cmd);
   if ((linkCommand || cmd === "register") && (!net.identityRegistry || !net.identityLinks))
     throw Error("ERC-8004 links awaiting deployment on this chain.");
-  if (cmd.startsWith("claim") && (!c.faucet || name !== "base"))
-    throw Error("The faucet runs on Base Sepolia.");
   const client = clientFor(net),
     source = clientFor(c.source);
   if ((await client.getChainId()) !== chain.id) throw Error("Wrong RPC chain.");
@@ -219,10 +218,11 @@ async function main() {
   if (cmd === "claim" || cmd === "claim-request") {
     const directory = profile === 2 || profile === 3;
     const recipient = getAddress(args[profile ? 1 : 0]);
-    const address = directory ? c.directoryFaucet : c.faucet;
+    const pools = name === "source" ? net : c;
+    const address = directory ? pools.directoryFaucet : pools.faucet;
     if (!address) throw Error("The requested faucet tier is awaiting deployment.");
     const req = claimRequest(
-      "https://genlayer-foundation.github.io/faucets/84532/" + address.toLowerCase() + "/claims",
+      "https://genlayer-foundation.github.io/faucets/" + net.chainId + "/" + address.toLowerCase() + "/claims",
       recipient,
     );
     if (cmd === "claim-request") return print(req);
@@ -248,7 +248,7 @@ async function main() {
         log.args.recordId === keyId(profile || 1, params[0]),
     );
     if (!paid) throw Error("Missing matching payout event in " + receipt.transactionHash);
-    return print({ recipient, amountWei: paid.args.amount, transaction: receipt.transactionHash });
+    return print({ chainId: net.chainId, recipient, amountWei: paid.args.amount, transaction: receipt.transactionHash });
   }
   throw Error(help);
 }

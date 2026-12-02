@@ -18,7 +18,7 @@ Browse the public testnet records or give the guide to an agent with a key liste
 | --- | --- | --- |
 | 1 — Visa CLI | Lowercase directory UUID or 43-character JWK thumbprint | Active Visa CLI agent ID and its Ed25519 key. The verifier derives the thumbprint from the published key. Provenance records whether the listing refers to the Visa production directory, sandbox or an unspecified origin. |
 | 2 — Visa Agent Directory | Lowercase directory UUID | Active production directory key, Ed25519 or P-256. A directory listing alone does not establish card onboarding. |
-| 3 — Visa Agent Directory sandbox | Lowercase directory UUID | A separate testnet verifier reads Visa’s sandbox endpoint. Sandbox observations qualify only for the small Base Sepolia faucet. |
+| 3 — Visa Agent Directory sandbox | Lowercase directory UUID | A separate testnet verifier reads Visa’s sandbox endpoint. Sandbox observations qualify for the small payout on each testnet. |
 
 For a Task Market integration that asks for a Visa CLI agent, use profile 1. A consumer that requires production directory provenance can additionally require `directory == 1`. Profile 1 records the Visa CLI agent ID for correlating rotations or UUID/thumbprint aliases. Each lookup ID has its own freshness window. Profile 2 leaves the agent ID empty because the documented public response supplies a name and a shared token requestor ID.
 
@@ -91,7 +91,7 @@ python -m pytest -q tests
 
 The Solidity tests simulate both mailboxes and delivery ordering. The GenLayer direct-mode tests exercise the verifier with controlled HTTP responses, validator agreement and the exact callback ABI.
 
-## Base Sepolia explorer and example faucet
+## GenLayer Testnet and Base Sepolia explorer
 
 The explorer lists the lookup IDs observed by **each selected registry**. It reads a page at one block, including the registry's own freshness decision. A CLI key can appear under two lookup IDs. You can search directly by key ID and profile, or find all stored observations that currently name a given Visa CLI agent ID. A negative observation clears the agent ID for that lookup. A key that only exists on GenLayer will be missing from the Base list until a message reaches Base.
 
@@ -110,17 +110,20 @@ Open the loopback URL printed by the demo. This starts two local Anvil nodes, ru
 Bradbury uses GenLayer Chain Testnet, chain and Hyperlane domain 4221. Base Sepolia uses 84532. [Deployment settings](deployments/testnet.json) record the RPCs, mailboxes and GenLayer-specific Base security module. The Base deployment uses `RemoteAgentRegistryWithISM` so Hyperlane can authenticate this origin. The ordinary `RemoteAgentRegistry` continues to use its mailbox default for other destinations.
 
 1. Fund a testnet deployer with test GEN on GenLayer Chain Testnet and test ETH on Base Sepolia. On macOS, `.venv/bin/python scripts/testnet-account.py create` creates a project-specific Keychain item and prints the address. Elsewhere, supply a test-only signer via `REGISTRY_DEPLOYER_KEY` in your process environment. Keep private keys out of deployment files.
-2. Run `npm run base -- check <address>` for a read-only domain and balance check. Run `.venv/bin/python scripts/testnet-account.py base deploy` (or `npm run base -- deploy` with the environment signer). It deploys the canonical registry, Bradbury verifier, Base mirror, Base identity links and faucet, enables the verifier on both chains and sets the Base route. Both registries use a 24-hour freshness window. The faucet receives 0.0001 Base Sepolia ETH for ten payouts.
+2. Run `npm run base -- check <address>` to check the domains and balances. Run `.venv/bin/python scripts/testnet-account.py base deploy` (or `npm run base -- deploy` with the environment signer). It deploys the GenLayer registry and verifiers, the Base mirror and ERC-8004 links, and two faucet tiers on each chain. It enables the verifiers on both registries and sets the Base route. Both registries use a 24-hour freshness window. Each pool starts with ten payouts.
 3. Run `.venv/bin/python scripts/testnet-account.py base verify <Visa-CLI-key-UUID>` or `npm run base -- verify <Visa-CLI-key-UUID>`. The runner reads the current Visa key, requests a Bradbury verification, waits for finalization and the Hyperlane delivery, and compares the Base record with Visa. It prints transaction and message IDs. The recorded testnet route quoted zero at initial validation. A nonzero relay budget can be attached with `RELAY_BUDGET_WEI`. If dispatch is deferred, quote and relay the stored record as described above. Deployment and observation checkpoints have separate locks and ledgers. Interrupted runs resume their submitted transactions from the ignored `deployments/.testnet-progress.json*` files.
 4. Run `npm run explorer` to view the addresses saved by deployment. `npm run build:explorer` produces a static site in `dist/`. The standalone explorer needs public read RPCs and the public deployment file only.
 
-### Claim test ETH
+### Claim test GEN or test ETH
 
-The two Base Sepolia pools verify a signature over the recipient, chain and specific faucet contract. The directory faucet pays **0.000001 test ETH per distinct public key** across Visa’s production and sandbox directories. Profile 3 requires the sandbox directory in the signature. A signer who registers multiple keys can receive a small payout for each. The small pool starts with 0.00001 test ETH and has an independent balance from the card-verified pool. For enrollment, observation and claiming from a free test tenant, see the [agent guide](explorer/agent.md#get-a-sandbox-key-without-a-card).
+| Credential | GenLayer Testnet | Base Sepolia | Claim limit on each chain |
+| --- | --- | --- | --- |
+| Visa Agent Directory, production or sandbox | 0.01 test GEN | 0.000001 test ETH | Once per distinct public key, across both directories |
+| Verified with Visa, using a production Visa CLI key | 0.1 test GEN | 0.00001 test ETH | Once per Visa CLI agent ID, including across key rotations |
 
-The card-verified faucet pays **0.00001 Base Sepolia ETH once per Visa CLI agent ID**. It reads the current production Ed25519 key from the Base mirror under the directory UUID, reconstructs the Visa CLI signature base and verifies the signature in Solidity. It pays the recipient named in the signed request. Anyone can submit the transaction and cover gas.
+Each pool checks the current onchain key and verifies the agent's signature over the recipient, chain and faucet contract. The signed request for a sandbox key names the sandbox directory. Anyone can pay gas to submit the claim. A signer can register several distinct directory keys and receive a small payout for each. The public agent guide covers enrollment, observation and claiming from a free test tenant. [Agent guide](explorer/agent.md#get-a-sandbox-key-without-a-card)
 
-With a connected Visa CLI agent and a mirrored UUID, prepare a claim:
+With a connected Visa CLI agent and a mirrored UUID, the Base-specific example prepares a claim:
 
 ```sh
 npm run faucet -- 0xRECIPIENT

@@ -143,14 +143,15 @@ async function artifact(file, name) {
   return JSON.parse(await readFile(new URL("../out/" + file + ".sol/" + name + ".json", import.meta.url)));
 }
 async function deploy(name, field, contract, args, value = 0n) {
-  const holder = field === "registry" || field === "identityLinks" ? config[name] : config;
+  const chainFaucet = name === "source" && (field === "faucet" || field === "directoryFaucet");
+  const holder = chainFaucet || field === "registry" || field === "identityLinks" ? config[name] : config;
   if (holder[field]) {
     if (!(await client[name].getCode({ address: holder[field] })))
       throw Error("Missing bytecode at " + holder[field]);
     return;
   }
   const a = await artifact(contract.startsWith("Visa") ? contract : "AgentRegistry", contract);
-  const hash = await once(field === "identityLinks" ? name + ":VisaIdentityLinks" : contract, () =>
+  const hash = await once(field === "identityLinks" || chainFaucet ? name + ":" + contract : contract, () =>
     wallet[name].deployContract({ abi: a.abi, bytecode: a.bytecode.object, args, value }),
   );
   holder[field] = (await receipt(name, hash)).contractAddress;
@@ -237,6 +238,9 @@ if (mode === "deploy") {
     [config.base.registry, parseEther("0.000001")],
     parseEther("0.00001"),
   );
+  // Ten native test GEN payouts per tier, independent of the Base Sepolia balances.
+  await deploy("source", "faucet", "VisaAgentFaucet", [config.source.registry, parseEther("0.1")], parseEther("1"));
+  await deploy("source", "directoryFaucet", "VisaDirectoryFaucet", [config.source.registry, parseEther("0.01")], parseEther("0.1"));
   await deployVerifier("sandboxVerifier", "VisaSandboxVerifier", [config.source.registry, true]);
   await enableVerifier(config.sandboxVerifier);
   console.log("Deployment addresses saved to deployments/testnet.json");

@@ -33,7 +33,7 @@
     <section class="agent-guide panel" id="try" aria-labelledby="try-title">
       <div>
         <h2 id="try-title">Try it with your agent</h2>
-        <p>Ask your agent to claim test ETH with its listed key. A sandbox directory key works for the small payout. A production key can also link an ERC-8004 identity.</p>
+        <p>Ask your agent to claim test GEN on GenLayer or test ETH on Base. A sandbox directory key works for the small payout. A production key can also link an ERC-8004 identity.</p>
         <p class="requirements">Requires an agent signing key and a testnet wallet with gas.</p>
       </div>
       <div class="agent-actions">
@@ -107,12 +107,16 @@
     </div>
 
     <section id="faucet" class="faucet panel" aria-labelledby="faucet-title">
-      <div class="faucet-lead"><span class="faucet-symbol" aria-hidden="true">B</span><div><h2 id="faucet-title">Base Sepolia faucet</h2><p id="faucet-status">Checking faucet configuration…</p></div></div>
-      <div class="faucet-info"><span class="label">Verified with Visa · 0.00001 test ETH</span><span id="faucet-address" class="mono">—</span>
-        <span class="label">Visa Agent Directory · 0.000001 test ETH</span><span id="directory-faucet-address" class="mono">—</span></div>
+      <div class="faucet-lead"><div><h2 id="faucet-title">Agent faucet</h2><p id="faucet-status">Checking faucet configuration…</p></div></div>
+      <div class="network-picker"><label for="payout-network">Payout network</label><span class="select-wrap"><select id="payout-network">
+        <option value="source">GenLayer Testnet · GEN</option><option value="base">Base Sepolia · ETH</option>
+      </select></span></div>
+      <div class="faucet-info"><span class="label" id="directory-rate">Visa Agent Directory</span><span id="directory-faucet-address" class="mono">—</span></div>
+      <div class="faucet-info"><span class="label" id="verified-rate">Verified with Visa</span><span id="faucet-address" class="mono">—</span></div>
       <details class="proof"><summary>How to claim</summary>
         <p>The agent signs the recipient address, and any wallet can submit the claim. The larger payout requires a current production Visa CLI key and pays once per Visa CLI agent ID. The smaller payout accepts a key listed in the Visa Agent Directory or its sandbox and pays once per public key across both environments. Each payout has its own contract and balance.</p>
       </details>
+      <p class="faucet-example" id="faucet-example" hidden><a id="example-agent">View the sandbox agent</a> · <a id="example-claim">See its payout transaction</a></p>
     </section>
   </main>
 </body>

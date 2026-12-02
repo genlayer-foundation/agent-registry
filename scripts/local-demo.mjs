@@ -114,6 +114,8 @@ try {
   const f = await b.deploy(faucet, [b.c.registry, drip], 10n * drip);
   const small = drip / 10n;
   const directoryPool = await b.deploy(directoryFaucet, [b.c.registry, small], 10n * small);
+  g.c.faucet = await g.deploy(faucet, [g.c.registry, parseEther("0.1")], parseEther("1"));
+  g.c.directoryFaucet = await g.deploy(directoryFaucet, [g.c.registry, parseEther("0.01")], parseEther("0.1"));
   const kid = "11111111-2222-4333-8444-555555555555";
   const { publicKey, privateKey } = generateKeyPairSync("ed25519");
   const jwk = publicKey.export({ format: "jwk" });
@@ -374,15 +376,17 @@ try {
     const signingFile = resolve(tmp, "local-test-signer.pem");
     await writeFile(signingFile, tap.privateKey.export({ type: "pkcs8", format: "pem" }), { mode: 0o600 });
     await b.receipt(await b.writer.sendTransaction({ to: account.address, value: parseEther("1") }));
-    const invoke = (...commands) =>
+    await g.receipt(await g.writer.sendTransaction({ to: account.address, value: parseEther("1") }));
+    const invokeOn = (network, ...commands) =>
       JSON.parse(
         execFileSync(process.execPath, [runner, ...commands], {
           cwd: tmp,
           encoding: "utf8",
-          env: { ...process.env, DEMO_WALLET_KEY: walletKey, TAP_KEY_FILE: signingFile },
+          env: { ...process.env, REGISTRY_NETWORK: network, DEMO_WALLET_KEY: walletKey, TAP_KEY_FILE: signingFile },
           stdio: ["ignore", "pipe", "inherit"],
         }),
       );
+    const invoke = (...commands) => invokeOn("base", ...commands);
     const firstIdentity = invoke("register", "First agent in the same wallet");
     const registered = invoke("register", "Local demo agent");
     assert.notEqual(firstIdentity.tokenId, registered.tokenId);
@@ -404,8 +408,14 @@ try {
     assert.equal(payoutResult.amountWei, String(drip));
     const sandboxPayout = invoke("claim", "sandbox", recipient, tapKid);
     assert.equal(sandboxPayout.amountWei, String(small));
+    const nativePayout = invokeOn("source", "claim", "sandbox", recipient, tapKid);
+    assert.equal(nativePayout.amountWei, String(parseEther("0.01")));
+    assert.equal(nativePayout.chainId, 4221);
+    const nativeRequest = invokeOn("source", "claim-request", recipient);
+    await writeFile(signed, JSON.stringify(keyAttestation(nativeRequest, kid, privateKey)));
+    assert.equal(invokeOn("source", "claim", recipient, signed).amountWei, String(parseEther("0.1")));
     console.log(
-      "The downloadable client registered, linked a production identity, and confirmed both signed faucet payouts.",
+      "The downloadable client registered, linked a production identity, and confirmed both faucet tiers on both chains.",
     );
   }
   if (process.argv.includes("--live-sample")) {
