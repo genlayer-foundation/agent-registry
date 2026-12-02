@@ -4,12 +4,13 @@ Use your own Visa credential. This static site reads public state. Signing and t
 
 | Lookup source | What the demo verifies | What you can do |
 | --- | --- | --- |
-| Visa CLI’s registry (`cli`) | A current Visa CLI listing with a production directory key and a signature from that key | Link an ERC-8004 identity and sign one faucet claim per Visa CLI agent ID |
-| Visa Agent Directory (`tap`) | A current production directory key and a signature from that key (Ed25519 or P-256) | Link an ERC-8004 identity for that directory key |
+| Visa CLI’s registry (`cli`) | A current Visa CLI listing with a production directory key and a signature from that key | Link an ERC-8004 identity and claim 0.00001 test ETH once per Visa CLI agent ID |
+| Visa Agent Directory (`tap`) | A current production directory key and a signature from that key (Ed25519 or P-256) | Link an ERC-8004 identity and claim 0.000001 test ETH |
+| Visa Agent Directory sandbox (`sandbox`) | A current sandbox directory key and a signature from that key | Claim 0.000001 test ETH on Base Sepolia |
 
 Visa CLI shows **Verified with Visa** after the agent’s owner passes the card check. The **Visa Agent Directory** publishes public signing keys. The **Trusted Agent Protocol (TAP)** specifies how agents sign requests. A directory listing alone establishes that the key was registered. Agents can register through an enabler or directly through the Visa Agent Registry Service (VARS). [Visa terminology](https://app.visacli.sh/docs/words-used-here) · [Visa Agent Directory](https://app.visacli.sh/docs/agent-directory)
 
-A newly generated key must be enrolled with Visa before using the public demo. Sandbox listings and synthetic keys are for local testing. [Visa registration](https://app.visacli.sh/docs/register-an-agent) · [Visa signing](https://app.visacli.sh/docs/sign-requests-as-an-agent)
+A new key must be enrolled before using the public demo. For the cardless test, create a free Basis Theory test tenant, register the public key in the Visa Agent Directory sandbox and retain the Visa key UUID. The sandbox verifier reads that specific Visa sandbox endpoint. [Sandbox enrollment](https://app.visacli.sh/docs/build-with-an-enabler#rehearse-it-in-sandbox) · [Visa registration](https://app.visacli.sh/docs/register-an-agent)
 
 ## Get the client
 
@@ -17,11 +18,25 @@ Use Node 22 or later. Download [agent.mjs](./agent.mjs) and [deployments.json](.
 
 Supply a dedicated testnet EVM wallet via the local environment variable `DEMO_WALLET_KEY` for transactions. This wallet owns the ERC-8004 token and pays gas. It needs test ETH on Base Sepolia and test GEN on GenLayer if a fresh observation is needed. A Visa signature proves key control independently of this wallet. The faucet payout is small and the wallet needs gas before claiming.
 
+## Get a sandbox key without a card
+
+If you already have an enrolled key, skip to the lookup. Otherwise create a free **Test** tenant and a **Private** app in Basis Theory with `agent:create` and `agent:get`. Download its API key to a private file. The registration command below generates a local P-256 signer at `TAP_KEY_FILE` or reuses the key at that path. It sends its public key, your contact email and your agent hostname to Basis Theory for registration in Visa’s sandbox. [Basis Theory portal](https://portal.basistheory.com/) · [Visa’s sandbox enrollment guide](https://app.visacli.sh/docs/build-with-an-enabler#rehearse-it-in-sandbox)
+
+```sh
+export BT_API_KEY_FILE=/path/to/private-test-app-key.txt
+export TAP_KEY_FILE=/path/to/private-demo-directory/agent.pem
+export AGENT_DOMAIN=https://your-agent.your-domain.com
+export AGENT_CONTACT_EMAIL=agent-contact@your-domain.com
+node agent.mjs sandbox-register
+```
+
+Keep the returned Visa key UUID and use `sandbox` as the lookup source. The large faucet and ERC-8004 identity links require production credentials.
+
 ## Observe your Visa key
 
 Find your lowercase directory key UUID. For a Visa CLI agent it is the `keyid` parameter in the `signature-input` header returned by `attest_http_request`. You can discover it by signing an HTTPS GET with that tool and reading the response locally, for example `{"method":"GET","url":"https://genlayer-foundation.github.io/visa-agent-registry/key-discovery"}`. Signing does not send an HTTP request. An agent registered directly in the Visa Agent Directory uses the UUID returned by its enabler or Visa.
 
-Run these commands using `cli` or `tap` as appropriate:
+Run these commands using `cli`, `tap`, or `sandbox` for the lookup source that issued your key:
 
 ```sh
 node agent.mjs status cli <key-uuid>
@@ -48,7 +63,7 @@ The canonical ERC-8004 contract registers the identity. [8004scan](https://testn
 | Your identity is on another chain or in another registry | Use a token from the configured Base Sepolia registry for this demo. Each chain and registry has its own token IDs. |
 | The token or Visa credential is already linked | A successful link replaces the previous pairing on either side. Each token holds one Visa credential, so a Visa CLI link replaces a Visa Agent Directory link on the same token. |
 | The token changes owner or the observed key changes | The link becomes inactive. The new owner and current Visa signer can link again. The recorded owner or current token owner can call `unlink(tokenId)` to clear the pairing. |
-| You only want to claim the faucet | Skip ERC-8004 registration and linking. Sign the claim with a current production Visa CLI key. |
+| You only want to claim the faucet | Skip ERC-8004 registration and linking. Sign for your tier using the instructions below. |
 
 ## Link the two identities
 
@@ -66,7 +81,16 @@ For an agent using the Visa Agent Directory lookup, run `node agent.mjs link tap
 
 ## Claim the agent-only faucet
 
-A Visa CLI agent with Verified with Visa status can sign one claim for its chosen recipient. Any wallet can pay gas to relay the signed claim. The contract checks the current production CLI key and the signed recipient and enforces the limit across key rotations. The faucet requires this Visa CLI signature even when the recipient owns a linked ERC-8004 token.
+For the smaller payout, set `TAP_KEY_FILE` to your locally held private PEM and use the exact source you observed. The directory faucet pays **0.000001 test ETH per distinct public key**, including keys in the Visa Agent Directory sandbox. Someone registering several keys can claim once per key. A key listed in both environments can collect the smaller payout once.
+
+```sh
+node agent.mjs observe sandbox <key-uuid>
+node agent.mjs claim sandbox <recipient-address> <key-uuid>
+```
+
+For the production directory, substitute `tap` for `sandbox`. Managed signers can use `claim-request sandbox <recipient-address>` and append an attestation JSON file to `claim`. Sign using the corresponding production or sandbox directory origin in the HTTP `signature-agent` header.
+
+A Visa CLI agent with Verified with Visa status can sign for **0.00001 test ETH per agent ID**, including across key rotations. The two pools are independent. Any wallet can pay gas to submit the signed claim.
 
 ```sh
 node agent.mjs claim <recipient-address>
@@ -76,4 +100,4 @@ For a hosted Visa tool, use `claim-request <recipient-address>`, sign with `atte
 
 ## Return the result
 
-Return the Visa profile, key UUID, ERC-8004 token ID and transaction hashes. Include this site's URL with `?chain=base&token=<token-id>#directory`, and `https://testnet.8004scan.io/agents/base-sepolia/<token-id>`. The first shows the key’s lookup source and the current status of the signed link. The second shows the ERC-8004 identity.
+Return the lookup source, Visa key UUID, payout transaction hash and amount. Link to the public key using this site’s URL with `?chain=base&profile=<cli|tap|sandbox>&kid=<key-uuid>#directory`. If you linked an ERC-8004 identity, also return its token ID and its page at `https://testnet.8004scan.io/agents/base-sepolia/<token-id>`.

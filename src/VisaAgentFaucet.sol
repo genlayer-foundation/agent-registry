@@ -4,8 +4,7 @@ pragma solidity ^0.8.28;
 import {VisaSignedAction} from "./VisaSignedAction.sol";
 import {AgentRegistry, Record} from "./AgentRegistry.sol";
 
-/// One testnet payout per production Visa CLI agent. Anyone can submit its signed proof.
-contract VisaAgentFaucet is VisaSignedAction {
+abstract contract VisaFaucet is VisaSignedAction {
     uint256 public immutable drip;
     mapping(bytes32 => bool) public claimed;
 
@@ -20,14 +19,14 @@ contract VisaAgentFaucet is VisaSignedAction {
         return string.concat("/faucets/", decimal(block.chainid), "/", addressHex(address(this)), "/claims");
     }
 
-    function claim(string calldata kid, address payable recipient, Proof calldata proof) external {
+    function pay(string calldata kid, address payable recipient, Proof calldata proof, uint8 profile) internal {
         require(recipient != address(0), "invalid request");
-        (bytes32 id, Record memory r) = currentKey(1, kid, proof);
-        bytes32 agentHash = keccak256(bytes(r.observation.agentId));
+        (bytes32 id, Record memory r) = currentKey(profile, kid, proof);
+        bytes32 agentHash = profile == 1 ? keccak256(bytes(r.observation.agentId)) : keccak256(r.observation.publicKey);
         require(!claimed[agentHash], "already claimed");
 
         bytes32 digest = sha256(abi.encodePacked('{"recipient":"', addressHex(recipient), '"}'));
-        verifyProof(r.observation.publicKey, kid, proof, claimPath(), digest);
+        verifyProof(r.observation.publicKey, kid, proof, claimPath(), digest, profile == 3);
         claimed[agentHash] = true;
         (bool paid,) = recipient.call{value: drip}("");
         require(paid, "payment failed");
@@ -35,4 +34,13 @@ contract VisaAgentFaucet is VisaSignedAction {
     }
 
     receive() external payable {}
+}
+
+/// One payout per production Visa CLI agent ID, including across key rotations.
+contract VisaAgentFaucet is VisaFaucet {
+    constructor(AgentRegistry registry_, uint256 drip_) payable VisaFaucet(registry_, drip_) {}
+
+    function claim(string calldata kid, address payable recipient, Proof calldata proof) external {
+        pay(kid, recipient, proof, 1);
+    }
 }

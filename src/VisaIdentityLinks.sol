@@ -52,7 +52,7 @@ contract VisaIdentityLinks is VisaSignedAction {
                 '"}'
             )
         );
-        verifyProof(r.observation.publicKey, kid, proof, linkPath(), digest);
+        verifyProof(r.observation.publicKey, kid, proof, linkPath(), digest, false);
         bytes32 agentHash = subject(r, id);
         (bool exists, uint256 previous) = tokenFor(agentHash);
         if (exists && previous != tokenId) remove(previous);

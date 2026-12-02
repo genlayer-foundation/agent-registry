@@ -5,7 +5,13 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { createClient } from "genlayer-js";
 import { testnetBradbury } from "genlayer-js/chains";
 import {
-  createWalletClient, encodeFunctionData, getAddress, http, parseAbi, parseEventLogs, zeroAddress,
+  createWalletClient,
+  encodeFunctionData,
+  getAddress,
+  http,
+  parseAbi,
+  parseEventLogs,
+  zeroAddress,
 } from "viem";
 import { baseSepolia } from "viem/chains";
 import { privateKeyToAccount } from "viem/accounts";
@@ -15,8 +21,9 @@ import { observe } from "./observe.mjs";
 import { clientFor, connect, identityAbi, keyId, linksAbi, parseTokenId } from "../explorer/registry.js";
 
 const help = `Onchain Registry for Visa Agents · testnets only · Node 22+
-  status <cli|tap> <key-uuid>          Read the Base observation and identity link
-  observe <cli|tap> <key-uuid>         Request GenLayer verification and wait for Base
+  sandbox-register                     Enroll your public key using a Basis Theory test tenant
+  status <cli|tap|sandbox> <key-uuid>  Read the Base observation and optional identity link
+  observe <cli|tap|sandbox> <key-uuid> Request GenLayer verification and wait for Base
   register "<agent name>"              Mint a Base Sepolia ERC-8004 identity to your wallet
   link-request <cli|tap> <token-id>    Print the request for your Visa signing tool
   link <cli|tap> <token-id> <key-uuid> [attestation.json]
@@ -24,6 +31,8 @@ const help = `Onchain Registry for Visa Agents · testnets only · Node 22+
                                        Prepare calldata for the token owner's wallet
   claim-request <recipient>            Print the Visa CLI faucet signing request
   claim <recipient> [attestation.json]
+  claim-request <tap|sandbox> <recipient>
+  claim <tap|sandbox> <recipient> <key-uuid> [attestation.json]
   Set DEMO_WALLET_KEY only in your local environment for transactions.
   CLI signing uses visa-tool or the supplied attest_http_request response.
   TAP signing uses a supplied response or the registered key at TAP_KEY_FILE.
@@ -31,6 +40,7 @@ const help = `Onchain Registry for Visa Agents · testnets only · Node 22+
 async function main() {
   const [cmd, ...args] = process.argv.slice(2);
   if (!cmd || cmd === "--help") return console.log(help);
+  if (cmd === "sandbox-register") return import("./register-sandbox.mjs");
   const c = JSON.parse(await readFile(new URL("./deployments.json", import.meta.url)));
   if (c.base.chainId !== baseSepolia.id || c.source.chainId !== testnetBradbury.id)
     throw Error("Unexpected testnet configuration.");
@@ -66,9 +76,11 @@ async function main() {
     if (receipt.status !== "success") throw Error("Transaction reverted: " + hash);
     return receipt;
   };
-  const profile = args[0] === "cli" ? 1 : args[0] === "tap" ? 2 : 0;
+  const profile = { cli: 1, tap: 2, sandbox: 3 }[args[0]] || 0;
   if ((linkCommand || cmd === "status" || cmd === "observe") && !profile)
-    throw Error("Choose cli or tap.");
+    throw Error("Choose cli, tap or sandbox.");
+  if (linkCommand && profile === 3)
+    throw Error("Sandbox test keys can claim the small payout. ERC-8004 links require a production key.");
   const uuid = (value) => {
     if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(value || ""))
       throw Error("Use a lowercase Visa directory key UUID.");
@@ -76,6 +88,18 @@ async function main() {
   };
   const print = (data) =>
     console.log(JSON.stringify(data, (_, v) => (typeof v === "bigint" ? String(v) : v), 2));
+  async function signature(request, kid, responseFile, source) {
+    if (responseFile) return JSON.parse(await readFile(responseFile));
+    if (source === 1) return attest(request);
+    if (!process.env.TAP_KEY_FILE)
+      throw Error("Set TAP_KEY_FILE locally or supply a signer's attestation JSON.");
+    return keyAttestation(
+      request,
+      kid,
+      createPrivateKey(await readFile(process.env.TAP_KEY_FILE)),
+      source === 3,
+    );
+  }
   if (cmd === "status" || cmd === "observe") {
     const kid = uuid(args[1]),
       id = keyId(profile, kid);
@@ -166,13 +190,7 @@ async function main() {
       throw Error("Observe an active production key first.");
     const existing = await session.identity(tokenId);
     if (existing?.current && existing.recordId === record.id) return print(existing);
-    if (profile === 2 && !args[3] && !process.env.TAP_KEY_FILE)
-      throw Error("Supply TAP_KEY_FILE locally or a managed signer's attestation JSON.");
-    const response = args[3]
-      ? JSON.parse(await readFile(args[3]))
-      : profile === 1
-        ? attest(req)
-        : keyAttestation(req, kid, createPrivateKey(await readFile(process.env.TAP_KEY_FILE || "")));
+    const response = await signature(req, kid, args[3], profile);
     const [signedKid, proof] = visaProof(req, response);
     if (signedKid !== kid) throw Error("Different Visa key signed the request.");
     const call = {
@@ -199,21 +217,38 @@ async function main() {
     });
   }
   if (cmd === "claim" || cmd === "claim-request") {
-    const recipient = getAddress(args[0]);
+    const directory = profile === 2 || profile === 3;
+    const recipient = getAddress(args[profile ? 1 : 0]);
+    const address = directory ? c.directoryFaucet : c.faucet;
+    if (!address) throw Error("The requested faucet tier is awaiting deployment.");
     const req = claimRequest(
-      "https://genlayer-foundation.github.io/faucets/84532/" + c.faucet.toLowerCase() + "/claims",
+      "https://genlayer-foundation.github.io/faucets/84532/" + address.toLowerCase() + "/claims",
       recipient,
     );
     if (cmd === "claim-request") return print(req);
-    const response = args[1] ? JSON.parse(await readFile(args[1])) : attest(req);
+    const kid = directory ? uuid(args[2]) : undefined;
+    const response = await signature(req, kid, args[directory ? 3 : profile ? 2 : 1], profile || 1);
     const params = claimArgs(req, recipient, response);
+    if (directory && params[0] !== kid) throw Error("Different directory key signed the request.");
+    const abi = parseAbi([
+      proofStruct,
+      directory ? "function claim(uint8,string,address,Proof)" : "function claim(string,address,Proof)",
+      "event Claimed(bytes32 indexed agentHash,address indexed recipient,bytes32 indexed recordId,uint256 amount)",
+    ]);
     const receipt = await submit({
-      address: c.faucet,
-      abi: parseAbi([proofStruct, "function claim(string,address,Proof)"]),
+      address,
+      abi,
       functionName: "claim",
-      args: params,
+      args: directory ? [profile, ...params] : params,
     });
-    return print({ recipient, transaction: receipt.transactionHash });
+    const paid = parseEventLogs({ abi, eventName: "Claimed", logs: receipt.logs }).find(
+      (log) =>
+        getAddress(log.address) === getAddress(address) &&
+        log.args.recipient === recipient &&
+        log.args.recordId === keyId(profile || 1, params[0]),
+    );
+    if (!paid) throw Error("Missing matching payout event in " + receipt.transactionHash);
+    return print({ recipient, amountWei: paid.args.amount, transaction: receipt.transactionHash });
   }
   throw Error(help);
 }

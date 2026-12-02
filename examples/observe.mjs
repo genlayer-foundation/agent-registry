@@ -2,6 +2,8 @@ import { deriveExternalMessageCallKey, encodeExternalMessageFeeParams } from "ge
 import { toFunctionSelector } from "viem";
 
 export async function observe(gl, source, config, profile, kid, relayBudget = 0n) {
+  const address = profile === 3 ? config.sandboxVerifier : config.verifier;
+  if (!address) throw Error("The requested lookup verifier is awaiting deployment.");
   const gasLimit = 2000000n,
     maxGasPrice = 4n * (await source.getGasPrice());
   const messageAllocations = [
@@ -16,7 +18,7 @@ export async function observe(gl, source, config, profile, kid, relayBudget = 0n
   ];
   const { distribution, feeValue } = await gl.estimateTransactionFees({ messageAllocations });
   return gl.writeContract({
-    address: config.verifier,
+    address,
     functionName: "verify",
     args: [profile, kid, config.base.chainId],
     value: relayBudget,

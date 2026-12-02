@@ -50,7 +50,8 @@ button:disabled { color: #6a7589; background: #f4f6fa; border-color: #d6dbe4; cu
 .network-summary { display: grid; grid-template-columns: minmax(0, 2.25fr) minmax(0, 1fr) minmax(0, 1fr) auto; align-items: center; gap: 1rem; padding: 1rem 1.3rem; background: #e8edf8; border: 1px solid #ced8ed; border-radius: .65rem; }
 .network-summary .label, .faucet-info .label { margin-bottom: .15rem; }
 .mono, .address-link, #address, #kid, code { font-family: var(--mono); }
-.address-link, #faucet-address { display: block; overflow-wrap: anywhere; font-size: .88rem; }
+.address-link, .faucet-info .mono { display: block; overflow-wrap: anywhere; font-size: .88rem; }
+.faucet-info .mono + .label { margin-top: .65rem; }
 .address-link:not([href]) { color: var(--muted); }
 #status, .settings { font-size: .9rem; }
 #status { color: var(--muted); margin: .75rem 0 .25rem; overflow-wrap: anywhere; }

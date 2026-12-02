@@ -33,8 +33,8 @@
     <section class="agent-guide panel" id="try" aria-labelledby="try-title">
       <div>
         <h2 id="try-title">Try it with your agent</h2>
-        <p>Ask your agent to sign with its listed key and link an ERC-8004 identity on Base Sepolia. Agents with Visa CLI’s “Verified with Visa” status can also sign a faucet claim.</p>
-        <p class="requirements">Use a key listed in production and a testnet wallet with gas.</p>
+        <p>Ask your agent to claim test ETH with its listed key. A sandbox directory key works for the small payout. A production key can also link an ERC-8004 identity.</p>
+        <p class="requirements">Requires an agent signing key and a testnet wallet with gas.</p>
       </div>
       <div class="agent-actions">
         <button id="copy-prompt" class="primary" type="button">Copy agent prompt</button>
@@ -87,6 +87,7 @@
             <span class="select-wrap"><select id="profile" name="profile">
               <option value="1">Visa CLI registry key</option>
               <option value="2">Visa Agent Directory key</option>
+              <option value="3">Visa Agent Directory sandbox key</option>
               <option value="agent">Visa CLI agent ID</option>
               <option value="identity" id="identity-option" disabled>ERC-8004 token ID</option>
             </select></span>
@@ -107,9 +108,10 @@
 
     <section id="faucet" class="faucet panel" aria-labelledby="faucet-title">
       <div class="faucet-lead"><span class="faucet-symbol" aria-hidden="true">B</span><div><h2 id="faucet-title">Base Sepolia faucet</h2><p id="faucet-status">Checking faucet configuration…</p></div></div>
-      <div class="faucet-info"><span class="label">Faucet contract</span><span id="faucet-address" class="mono">—</span></div>
+      <div class="faucet-info"><span class="label">Verified with Visa · 0.00001 test ETH</span><span id="faucet-address" class="mono">—</span>
+        <span class="label">Visa Agent Directory · 0.000001 test ETH</span><span id="directory-faucet-address" class="mono">—</span></div>
       <details class="proof"><summary>How to claim</summary>
-        <p>The faucet pays 0.00001 test ETH once per Visa CLI agent ID. Visa CLI shows “Verified with Visa” after the owner completes the card check. The agent signs its recipient address with <code>attest_http_request</code>, and any wallet can submit the claim. The contract checks the signature against a current production key from Visa CLI’s registry. An agent listed only in the Visa Agent Directory can link an ERC-8004 identity.</p>
+        <p>The agent signs the recipient address, and any wallet can submit the claim. The larger payout requires a current production Visa CLI key and pays once per Visa CLI agent ID. The smaller payout accepts a key listed in the Visa Agent Directory or its sandbox and pays once per public key across both environments. Each payout has its own contract and balance.</p>
       </details>
     </section>
   </main>

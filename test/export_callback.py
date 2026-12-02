@@ -7,7 +7,8 @@ from pathlib import Path
 
 def test_export_callback(direct_deploy, direct_vm):
     case = json.loads(os.environ["REGISTRY_DEMO_INPUT"])
-    contract = direct_deploy("visa_verifier.py", case["registry"])
+    profile = case.get("profile", 1)
+    contract = direct_deploy("visa_verifier.py", case["registry"], profile == 3)
     direct_vm.warp(case["datetime"])
     direct_vm.value = 7 if case["destination"] else 0
     sent = []
@@ -19,8 +20,11 @@ def test_export_callback(direct_deploy, direct_vm):
         return None
 
     direct_vm._gl_call_hook = hook
-    profile = case.get("profile", 1)
-    origin = "https://auth.visacli.sh/v1/tap/registry/keys/" if profile == 1 else "https://agenticdirectory.visa.com/.well-known/jwks/keys/"
+    origin = {
+        1: "https://auth.visacli.sh/v1/tap/registry/keys/",
+        2: "https://agenticdirectory.visa.com/.well-known/jwks/keys/",
+        3: "https://sbx.agenticdirectory.visa.com/.well-known/jwks/keys/",
+    }[profile]
     url = origin + case["kid"]
     direct_vm.mock_web("^" + re.escape(url) + "$", {"status": 200, "body": json.dumps(case["listing"])})
     contract.verify(profile, case["kid"], case["destination"])

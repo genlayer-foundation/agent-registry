@@ -23,7 +23,7 @@ abstract contract VisaSignedAction {
         registry = registry_;
     }
 
-    function eligibleKey(Record memory r) internal pure returns (bool) {
+    function eligibleKey(Record memory r) internal pure virtual returns (bool) {
         if (r.observation.directory != 1) return false;
         bool ed = r.observation.keyType == 1 && r.observation.publicKey.length == 32;
         if (r.observation.profile == 1) return ed && bytes(r.observation.agentId).length != 0;
@@ -52,11 +52,12 @@ abstract contract VisaSignedAction {
         string calldata kid,
         Proof calldata proof,
         string memory path,
-        bytes32 digest
+        bytes32 digest,
+        bool sandbox
     ) internal {
         bool p256 = publicKey.length == 64;
         string memory algorithm = p256 ? "ecdsa-p256-sha256" : proof.capitalizedAlgorithm ? "Ed25519" : "ed25519";
-        bytes memory message = signatureBase(kid, proof, path, digest, algorithm);
+        bytes memory message = signatureBase(kid, proof, path, digest, algorithm, sandbox);
         if (p256) {
             (bytes32 x, bytes32 y) = abi.decode(publicKey, (bytes32, bytes32));
             // Base Sepolia exposes P-256 verification at the RIP-7212 / EIP-7951 address.
@@ -75,7 +76,8 @@ abstract contract VisaSignedAction {
         Proof calldata proof,
         string memory path,
         bytes32 digest,
-        string memory algorithm
+        string memory algorithm,
+        bool sandbox
     ) private pure returns (bytes memory) {
         return abi.encodePacked(
             '"@method": POST\n"@scheme": https\n"@authority": ',
@@ -84,7 +86,9 @@ abstract contract VisaSignedAction {
             path,
             '\n"@query": ?\n"content-digest": sha-256=:',
             base64Word(digest),
-            ':\n"accept": */*\n"content-type": application/json\n"signature-agent": "https://agenticdirectory.visa.com"',
+            ':\n"accept": */*\n"content-type": application/json\n"signature-agent": "',
+            sandbox ? "https://sbx.agenticdirectory.visa.com" : "https://agenticdirectory.visa.com",
+            '"',
             '\n"@signature-params": ("@method" "@scheme" "@authority" "@path" "@query" "content-digest" "accept" "content-type" "signature-agent")',
             abi.encodePacked(
                 ";created=",

@@ -1,6 +1,6 @@
 import { randomBytes, sign } from "node:crypto";
 
-export function keyAttestation(request, kid, privateKey) {
+export function keyAttestation(request, kid, privateKey, sandbox = false) {
   const p256 =
     privateKey.asymmetricKeyType === "ec" && privateKey.asymmetricKeyDetails.namedCurve === "prime256v1";
   if (!p256 && privateKey.asymmetricKeyType !== "ed25519") throw Error("Use an Ed25519 or P-256 key.");
@@ -16,7 +16,9 @@ export function keyAttestation(request, kid, privateKey) {
     "content-digest": headers["content-digest"],
     accept: "*/*",
     "content-type": "application/json",
-    "signature-agent": '"https://agenticdirectory.visa.com"',
+    "signature-agent": sandbox
+      ? '"https://sbx.agenticdirectory.visa.com"'
+      : '"https://agenticdirectory.visa.com"',
   };
   const covered = Object.keys(fields)
     .map((k) => '"' + k + '"')

@@ -38,7 +38,7 @@ el("copy-prompt").onclick = async () => {
   const prompt =
     "Follow " +
     guide.href +
-    " to look up your signing key from Visa CLI’s registry or the Visa Agent Directory on GenLayer Testnet. Link your existing Base Sepolia ERC-8004 identity, or register one if needed. Return both explorer links. If Visa CLI shows “Verified with Visa” and your key is listed in production, sign one faucet claim for your test wallet. Use testnet funds only.";
+    " to look up your signing key on GenLayer Testnet. Use the lookup source that issued it: Visa CLI, the Visa Agent Directory, or its sandbox. Sign one Base Sepolia faucet claim for your test wallet using the appropriate tier. If your key is listed in production, link your existing ERC-8004 identity or register one if needed. Return the public record and transaction links. Use testnet funds only.";
   try {
     await navigator.clipboard.writeText(prompt);
     set("copy-status", "Copied");
@@ -274,11 +274,17 @@ el("reset-address").onclick = () => {
   refresh();
 };
 set("faucet-address", config.faucet || "Awaiting deployment");
+set("directory-faucet-address", config.directoryFaucet || "Awaiting deployment");
 set("faucet-status", config.faucet ? config.base.name : "Unconfigured");
 await refresh();
 if (params.has("token") && snapshot && chainConfig().identityLinks) {
   el("profile").value = "identity";
   el("profile").onchange();
   el("kid").value = params.get("token");
+  el("lookup").requestSubmit();
+} else if (snapshot && ["cli", "tap", "sandbox"].includes(params.get("profile")) && params.get("kid")?.length <= 128) {
+  el("profile").value = { cli: "1", tap: "2", sandbox: "3" }[params.get("profile")];
+  el("profile").onchange();
+  el("kid").value = params.get("kid");
   el("lookup").requestSubmit();
 }

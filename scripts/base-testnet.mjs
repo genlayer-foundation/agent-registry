@@ -23,16 +23,16 @@ const [mode = "check", arg] = process.argv.slice(2);
 if (!["check", "deploy", "verify"].includes(mode))
   throw Error("Use check [address], deploy, or verify <Visa CLI UUID>.");
 const configPath = new URL("../deployments/testnet.json", import.meta.url);
-const progressPath = new URL("../deployments/.testnet-progress.json", import.meta.url);
+const originalProgressPath = new URL("../deployments/.testnet-progress.json", import.meta.url);
+const progressPath =
+  mode === "deploy" ? new URL(originalProgressPath.href + ".deploy") : originalProgressPath;
 if (mode !== "check") {
   const lock = new URL(progressPath.href + ".lock");
   try {
     closeSync(openSync(lock, "wx"));
   } catch (error) {
     if (error.code !== "EEXIST") throw error;
-    throw Error(
-      "A testnet run holds the deployment lock. After an interrupted run, confirm it exited before removing deployments/.testnet-progress.json.lock.",
-    );
+    throw Error("A testnet run holds " + lock.pathname + ". Confirm it exited before removing a stale lock.");
   }
   process.on("exit", () => unlinkSync(lock));
   for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => process.exit(1));
@@ -40,9 +40,15 @@ if (mode !== "check") {
 const config = JSON.parse(await readFile(configPath));
 const progress = await readFile(progressPath, "utf8")
   .then(JSON.parse)
-  .catch((e) => {
-    if (e.code === "ENOENT") return {};
-    throw e;
+  .catch(async (e) => {
+    if (e.code !== "ENOENT") throw e;
+    if (mode !== "deploy") return {};
+    // Older checkouts shared a ledger. Preserve any submitted deployments on upgrade.
+    const old = await readFile(originalProgressPath, "utf8").catch((err) => {
+      if (err.code === "ENOENT") return "{}";
+      throw err;
+    });
+    return Object.fromEntries(Object.entries(JSON.parse(old)).filter(([key]) => !key.startsWith("verify:")));
   });
 async function save(path, data) {
   const temp = new URL(path.href + "." + process.pid + ".tmp");
@@ -151,24 +157,41 @@ async function deploy(name, field, contract, args, value = 0n) {
   await save(configPath, config);
 }
 const sourceAbi = (await artifact("AgentRegistry", "GenLayerAgentRegistry")).abi;
+async function deployVerifier(field, label, args) {
+  if (config[field]) return;
+  const code = await readFile(new URL("../verifier/visa_verifier.py", import.meta.url), "utf8");
+  const hash = await once(label, async () => {
+    const { distribution, feeValue } = await gl.estimateTransactionFees({});
+    return gl.deployContract({ code, args, fees: { distribution, feeValue } });
+  });
+  const result = await genReceipt(hash, "finalized");
+  const ghost = result.txDataDecoded?.contractAddress ?? result.data?.contract_address;
+  if (!isAddress(ghost)) throw Error("Missing deployed verifier address: " + hash);
+  config[field] = ghost;
+  await save(configPath, config);
+}
+
+async function enableVerifier(verifier) {
+  for (const name of ["source", "base"]) {
+    const options = { address: config[name].registry, abi: sourceAbi };
+    if (await client[name].readContract({ ...options, functionName: "allowedVerifier", args: [verifier] }))
+      continue;
+    const hash = await wallet[name].writeContract({
+      ...options,
+      functionName: "setVerifier",
+      args: [verifier, true],
+    });
+    await receipt(name, hash);
+  }
+}
+
 if (mode === "deploy") {
   await deploy("source", "registry", "GenLayerAgentRegistry", [
     account.address,
     86400n,
     config.source.mailbox,
   ]);
-  if (!config.verifier) {
-    const code = await readFile(new URL("../verifier/visa_verifier.py", import.meta.url), "utf8");
-    const hash = await once("VisaVerifier", async () => {
-      const { distribution, feeValue } = await gl.estimateTransactionFees({});
-      return gl.deployContract({ code, args: [config.source.registry], fees: { distribution, feeValue } });
-    });
-    const r = await genReceipt(hash, "finalized");
-    const ghost = r.txDataDecoded?.contractAddress ?? r.data?.contract_address;
-    if (!isAddress(ghost)) throw Error("Missing deployed verifier address: " + hash);
-    config.verifier = ghost;
-    await save(configPath, config);
-  }
+  await deployVerifier("verifier", "VisaVerifier", [config.source.registry]);
   await deploy("base", "registry", "RemoteAgentRegistryWithISM", [
     account.address,
     86400n,
@@ -177,25 +200,7 @@ if (mode === "deploy") {
     config.source.registry,
     config.base.ism,
   ]);
-  for (const name of ["source", "base"]) {
-    const options = { address: config[name].registry, abi: sourceAbi };
-    if (
-      !(await client[name].readContract({
-        ...options,
-        functionName: "allowedVerifier",
-        args: [config.verifier],
-      }))
-    ) {
-      await receipt(
-        name,
-        await wallet[name].writeContract({
-          ...options,
-          functionName: "setVerifier",
-          args: [config.verifier, true],
-        }),
-      );
-    }
-  }
+  await enableVerifier(config.verifier);
   const options = { address: config.source.registry, abi: sourceAbi };
   if (
     (
@@ -225,14 +230,33 @@ if (mode === "deploy") {
     [config.base.registry, parseEther("0.00001")],
     parseEther("0.0001"),
   );
+  await deploy(
+    "base",
+    "directoryFaucet",
+    "VisaDirectoryFaucet",
+    [config.base.registry, parseEther("0.000001")],
+    parseEther("0.00001"),
+  );
+  await deployVerifier("sandboxVerifier", "VisaSandboxVerifier", [config.source.registry, true]);
+  await enableVerifier(config.sandboxVerifier);
   console.log("Deployment addresses saved to deployments/testnet.json");
 } else {
   if (!config.verifier || !config.base.registry) throw Error("Run deploy first");
   if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(arg || ""))
-    throw Error("Supply a lowercase production Visa CLI key UUID");
+    throw Error("Supply a lowercase Visa directory key UUID");
   const requested = process.argv[4] || "cli";
-  const profiles = { cli: [1], tap: [2], both: [1, 2] }[requested];
-  if (!profiles) throw Error("Choose cli, tap or both.");
+  const profiles = { cli: [1], tap: [2], sandbox: [3], both: [1, 2] }[requested];
+  if (!profiles) throw Error("Choose cli, tap, sandbox or both.");
+  if (requested === "sandbox" && !config.sandboxVerifier) {
+    // Queue the test observation behind our accepted deployment. The deploy process
+    // authorizes its ghost on both chains only after the constructor is finalized.
+    const deployment = JSON.parse(await readFile(new URL(originalProgressPath.href + ".deploy")));
+    if (!deployment.VisaSandboxVerifier) throw Error("Deploy the sandbox verifier first.");
+    const accepted = await genReceipt(deployment.VisaSandboxVerifier, "accepted");
+    const ghost = accepted.txDataDecoded?.contractAddress ?? accepted.data?.contract_address;
+    if (!isAddress(ghost)) throw Error("Missing sandbox verifier address.");
+    config.sandboxVerifier = ghost;
+  }
   const jobs = [];
   for (const profile of profiles) jobs.push(await submitObservation(profile));
   for (const job of jobs) await confirmDelivery(job);
@@ -242,7 +266,8 @@ async function submitObservation(profile) {
   const url =
     (profile === 1
       ? "https://auth.visacli.sh/v1/tap/registry/keys/"
-      : "https://agenticdirectory.visa.com/.well-known/jwks/keys/") + arg;
+      : (profile === 3 ? "https://sbx.agenticdirectory.visa.com" : "https://agenticdirectory.visa.com") +
+        "/.well-known/jwks/keys/") + arg;
   const response = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(20000) });
   if (!response.ok) throw Error("Visa lookup returned HTTP " + response.status);
   const listing = await response.json();
@@ -256,7 +281,7 @@ async function submitObservation(profile) {
         key.directory?.directoryOrigin !== "https://agenticdirectory.visa.com"
       : !["known", "trusted"].includes(listing.agent?.agentType))
   )
-    throw Error("Expected an active production listing");
+    throw Error("Expected an active listing from the selected Visa source");
   const jwk =
     profile === 1
       ? createPublicKey(Buffer.from(key.publicKey, "base64")).export({ format: "jwk" })
@@ -266,7 +291,7 @@ async function submitObservation(profile) {
     Buffer.concat([jwk.x, ...(jwk.y ? [jwk.y] : [])].map((part) => Buffer.from(part, "base64url"))).toString(
       "hex",
     );
-  const label = "verify:" + (profile === 1 ? "" : "tap:") + arg;
+  const label = "verify:" + (profile === 1 ? "" : profile === 2 ? "tap:" : "sandbox:") + arg;
   if (!progress[label + ":start"]) {
     progress[label + ":start"] = (await client.source.getBlockNumber()).toString();
     await save(progressPath, progress);
@@ -306,7 +331,8 @@ async function confirmDelivery({ profile, label, expectedKey, listing, hash }) {
         if (
           r.revision === event.args.revision &&
           r.observation.observedAt === BigInt(tx.createdTimestamp) &&
-          r.verifier.toLowerCase() === config.verifier.toLowerCase() &&
+          r.verifier.toLowerCase() ===
+            (profile === 3 ? config.sandboxVerifier : config.verifier).toLowerCase() &&
           r.observation.publicKey === expectedKey
         ) {
           dispatch = event;
@@ -339,8 +365,8 @@ async function confirmDelivery({ profile, label, expectedKey, listing, hash }) {
     remote.revision !== dispatch.args.revision ||
     remote.observation.publicKey !== expectedKey ||
     remote.observation.agentId !== (profile === 1 ? listing.id : "") ||
-    remote.observation.directory !== 1 ||
-    remote.verifier.toLowerCase() !== config.verifier.toLowerCase()
+    remote.observation.directory !== (profile === 3 ? 2 : 1) ||
+    remote.verifier.toLowerCase() !== (profile === 3 ? config.sandboxVerifier : config.verifier).toLowerCase()
   )
     throw Error("Base observation differs from the verified listing");
   console.log("Delivered to Base Sepolia and matched Visa", {

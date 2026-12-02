@@ -17,6 +17,7 @@ JKT = base64.urlsafe_b64encode(hashlib.sha256(
 NOW = 1796083200
 CLI = r"^https://auth\.visacli\.sh/v1/tap/registry/keys/"
 DIR = r"^https://agenticdirectory\.visa\.com/\.well-known/jwks/keys/"
+SANDBOX = r"^https://sbx\.agenticdirectory\.visa\.com/\.well-known/jwks/keys/"
 
 
 def cli():
@@ -141,3 +142,21 @@ def test_expired_key_clears_listing(verifier, direct_vm, messages):
     mock(direct_vm, DIR, 200, doc)
     verifier.verify(2, KID, 1)
     assert unpack(messages)[0][3:] == (0, 0, b"", "", 0)
+
+
+def test_sandbox_verifier_is_scoped_to_its_own_profile(direct_deploy, direct_vm, messages):
+    contract = direct_deploy("visa_verifier.py", REGISTRY, True)
+    direct_vm.warp("2026-12-01T00:00:00Z")
+    mock(direct_vm, SANDBOX + KID + "$", 200, directory())
+    for profile in (1, 2):
+        with pytest.raises(Exception):
+            contract.verify(profile, KID, 84532)
+    contract.verify(3, KID, 84532)
+    assert unpack(messages)[0] == (3, KID, NOW, 1798761600, 1, RAW, "", 2)
+    assert direct_vm.run_validator()
+
+
+def test_production_verifier_refuses_sandbox(verifier, messages):
+    with pytest.raises(Exception):
+        verifier.verify(3, KID, 84532)
+    assert messages == []

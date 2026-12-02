@@ -27,5 +27,8 @@ if sys.argv[1:] in (["create"], ["address"]):
 elif sys.argv[1:2] == ["base"] and sys.argv[2:3] in (["deploy"], ["verify"], ["check"]):
     os.environ["REGISTRY_DEPLOYER_KEY"] = "0x" + account.key.hex().removeprefix("0x")
     os.execvp("node", ["node", "scripts/base-testnet.mjs", *sys.argv[2:]])
+elif len(sys.argv) == 3 and sys.argv[1] == "claim-sandbox":
+    os.environ["DEMO_WALLET_KEY"] = "0x" + account.key.hex().removeprefix("0x")
+    os.execvp("node", ["node", "dist/agent.mjs", "claim", "sandbox", account.address, sys.argv[2]])
 else:
-    raise SystemExit("Use create, address, or base {check|deploy|verify}.")
+    raise SystemExit("Use create, address, base {check|deploy|verify}, or claim-sandbox <key-uuid>.")

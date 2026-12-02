@@ -84,7 +84,7 @@ def cli_record(doc: dict, kid: str) -> tuple:
     return (0 if expiry is None else unix_time(expiry), 1, cli_public_key(key), agent, directory)
 
 
-def directory_record(doc: dict, kid: str) -> tuple:
+def directory_record(doc: dict, kid: str, environment: int) -> tuple:
     key = doc["key"]
     if key["id"] != kid or doc["agent"]["agentType"] not in ("known", "trusted"):
         raise ValueError("unexpected identity")
@@ -100,11 +100,12 @@ def directory_record(doc: dict, kid: str) -> tuple:
         curve, raw = 2, coordinate(jwk["x"]) + coordinate(jwk["y"])
     else:
         raise ValueError("unsupported directory key")
-    return (unix_time(key["expirationDate"]), curve, raw, "", 1)
+    return (unix_time(key["expirationDate"]), curve, raw, "", environment)
 
 
 def lookup(profile: int, kid: str, now: int) -> tuple:
-    path = (CLI if profile == 1 else DIRECTORY + "/.well-known/jwks/keys/") + kid
+    directory = SANDBOX if profile == 3 else DIRECTORY
+    path = (CLI if profile == 1 else directory + "/.well-known/jwks/keys/") + kid
     response = gl.nondet.web.get(path, headers={"Accept": "application/json"})
     if response.status not in (200, 404) or not response.body or len(response.body) > 131072:
         raise ValueError("registry unavailable")
@@ -112,22 +113,24 @@ def lookup(profile: int, kid: str, now: int) -> tuple:
     if response.status == 404:
         if profile == 1 and (doc.get("code"), doc.get("detail")) == ("not_found", "tap_registry_entry"):
             return ABSENT
-        if profile == 2 and doc.get("message") == "The requested key was not found":
+        if profile in (2, 3) and doc.get("message") == "The requested key was not found":
             return ABSENT
         raise ValueError("unrecognized negative response")
-    record = cli_record(doc, kid) if profile == 1 else directory_record(doc, kid)
+    record = cli_record(doc, kid) if profile == 1 else directory_record(doc, kid, 2 if profile == 3 else 1)
     return ABSENT if record[0] and record[0] <= now else record
 
 
 class VisaVerifier(gl.contract.Contract):
     registry: Address
+    sandbox_only: bool
 
-    def __init__(self, registry: Address):
+    def __init__(self, registry: Address, sandbox_only: bool = False):
         self.registry = Address(registry)
+        self.sandbox_only = sandbox_only
 
     @gl.public.write.payable
     def verify(self, profile: int, kid: str, destination: int) -> None:
-        if profile not in (1, 2) or not 0 <= destination < 2**32:
+        if profile not in (1, 2, 3) or (profile == 3) != self.sandbox_only or not 0 <= destination < 2**32:
             raise gl.vm.UserError("invalid profile or Hyperlane domain")
         if not UUID.fullmatch(kid) and not (profile == 1 and JKT.fullmatch(kid)):
             raise gl.vm.UserError("invalid key ID")

@@ -21,13 +21,14 @@ process.on("exit", stop);
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => process.exit(0));
 const tmp = await mkdtemp(resolve(tmpdir(), "visa-agent-demo-"));
 const artifact = async (file, name) => JSON.parse(await readFile("out/" + file + ".sol/" + name + ".json"));
-const [mail, source, mirror, faucet, identities, links] = await Promise.all([
+const [mail, source, mirror, faucet, identities, links, directoryFaucet] = await Promise.all([
   artifact("AgentRegistry.t", "MailboxFixture"),
   artifact("AgentRegistry", "GenLayerAgentRegistry"),
   artifact("AgentRegistry", "RemoteAgentRegistryWithISM"),
   artifact("VisaAgentFaucet", "VisaAgentFaucet"),
   artifact("IdentityFixture", "IdentityFixture"),
   artifact("VisaIdentityLinks", "VisaIdentityLinks"),
+  artifact("VisaDirectoryFaucet", "VisaDirectoryFaucet"),
 ]);
 const forkBase = process.argv.includes("--base-fork");
 const testnet = JSON.parse(await readFile(new URL("../deployments/testnet.json", import.meta.url)));
@@ -111,6 +112,8 @@ try {
   await g.send(g.c.registry, source, "setMirror", [84532, b.c.registry]);
   const drip = parseEther("0.00001");
   const f = await b.deploy(faucet, [b.c.registry, drip], 10n * drip);
+  const small = drip / 10n;
+  const directoryPool = await b.deploy(directoryFaucet, [b.c.registry, small], 10n * small);
   const kid = "11111111-2222-4333-8444-555555555555";
   const { publicKey, privateKey } = generateKeyPairSync("ed25519");
   const jwk = publicKey.export({ format: "jwk" });
@@ -265,6 +268,49 @@ try {
   const tapRecord = await tapSnapshot.record(keyId(2, tapKid));
   assert.equal((await tapSnapshot.identityForRecord(tapRecord)).tokenId, tapId);
   assert.equal((await tapSnapshot.identity(tapId)).current, true);
+  // The same signing key in both Visa environments still gets one directory-tier payout.
+  await observe(
+    tapKid,
+    {
+      agent: { agentType: "known" },
+      key: {
+        id: tapKid,
+        status: "active",
+        algorithm: "ecdsa-p256-sha256",
+        publicKeyJwk: tap.publicKey.export({ format: "jwk" }),
+        expirationDate: "2099-01-01T00:00:00Z",
+      },
+    },
+    84532,
+    3,
+  );
+  const sandboxRecord = await (await connect(b.c)).record(keyId(3, tapKid));
+  assert.equal(sandboxRecord.observation.directory, 2);
+  const dirReq = claimRequest(
+    "https://genlayer-foundation.github.io" + (await b.call(directoryPool, directoryFaucet, "claimPath")),
+    owner,
+  );
+  const smallClaim = (profile, sandbox) => [
+    profile,
+    ...claimArgs(dirReq, owner, keyAttestation(dirReq, tapKid, tap.privateKey, sandbox)),
+  ];
+  const sendSmall = (args) => b.send(directoryPool, directoryFaucet, "claim", args, otherOwner);
+  await assert.rejects(sendSmall(smallClaim(2, true)), /invalid signature/);
+  await assert.rejects(sendSmall(smallClaim(3, false)), /invalid signature/);
+  const beforeSmall = await b.reader.request({ method: "evm_snapshot" });
+  const starting = await b.reader.getBalance({ address: owner });
+  const smallReceipt = await sendSmall(smallClaim(3, true));
+  assert.equal(
+    await b.reader.getBalance({ address: owner, blockNumber: smallReceipt.blockNumber }),
+    starting + small,
+  );
+  await assert.rejects(sendSmall(smallClaim(2, false)), /already claimed/);
+  await b.reader.request({ method: "evm_revert", params: [beforeSmall] });
+  const unpaidDirectory = await b.reader.request({ method: "evm_snapshot" });
+  await sendSmall(smallClaim(2, false));
+  await assert.rejects(sendSmall(smallClaim(3, true)), /already claimed/);
+  if (process.argv.includes("--check"))
+    await b.reader.request({ method: "evm_revert", params: [unpaidDirectory] });
   await assert.rejects(
     b.reader.simulateContract({
       address: f,
@@ -277,7 +323,7 @@ try {
   console.log(
     "Linked a distinct P-256 TAP key to ERC-8004 ID",
     String(tapId),
-    "and checked CLI-only faucet eligibility.",
+    "and checked both faucet amounts, cross-environment replay and the CLI-only larger payout.",
   );
 
   const authority = await b.call(f, faucet, "AUTHORITY");
@@ -316,19 +362,24 @@ try {
     await b.reader.request({ method: "evm_revert", params: [unpaid] });
     const runner = resolve(tmp, "agent.mjs"),
       manifest = resolve(tmp, "deployments.json");
-    await writeFile(manifest, JSON.stringify({ source: g.c, base: b.c, faucet: f }));
+    await writeFile(
+      manifest,
+      JSON.stringify({ source: g.c, base: b.c, faucet: f, directoryFaucet: directoryPool }),
+    );
     execFileSync(process.execPath, ["scripts/explorer.mjs"], {
       env: { ...process.env, REGISTRY_EXPLORER_OUT: tmp, REGISTRY_DEPLOYMENTS: manifest },
     });
     const walletKey = generatePrivateKey(),
       account = privateKeyToAccount(walletKey);
+    const signingFile = resolve(tmp, "local-test-signer.pem");
+    await writeFile(signingFile, tap.privateKey.export({ type: "pkcs8", format: "pem" }), { mode: 0o600 });
     await b.receipt(await b.writer.sendTransaction({ to: account.address, value: parseEther("1") }));
     const invoke = (...commands) =>
       JSON.parse(
         execFileSync(process.execPath, [runner, ...commands], {
           cwd: tmp,
           encoding: "utf8",
-          env: { ...process.env, DEMO_WALLET_KEY: walletKey },
+          env: { ...process.env, DEMO_WALLET_KEY: walletKey, TAP_KEY_FILE: signingFile },
           stdio: ["ignore", "pipe", "inherit"],
         }),
       );
@@ -350,8 +401,11 @@ try {
     await writeFile(signed, JSON.stringify(keyAttestation(payout, kid, privateKey)));
     const payoutResult = invoke("claim", recipient, signed);
     assert.equal(payoutResult.recipient.toLowerCase(), recipient.toLowerCase());
+    assert.equal(payoutResult.amountWei, String(drip));
+    const sandboxPayout = invoke("claim", "sandbox", recipient, tapKid);
+    assert.equal(sandboxPayout.amountWei, String(small));
     console.log(
-      "The downloadable client registered, linked a TAP identity, and claimed with a separate Visa CLI signature.",
+      "The downloadable client registered, linked a production identity, and confirmed both signed faucet payouts.",
     );
   }
   if (process.argv.includes("--live-sample")) {
@@ -372,7 +426,10 @@ try {
   }
   if (!process.argv.includes("--check")) {
     const config = resolve(tmp, "deployments.json");
-    await writeFile(config, JSON.stringify({ source: g.c, base: b.c, faucet: f }));
+    await writeFile(
+      config,
+      JSON.stringify({ source: g.c, base: b.c, faucet: f, directoryFaucet: directoryPool }),
+    );
     const preview = spawn(process.execPath, ["scripts/explorer.mjs", "--serve"], {
       stdio: "inherit",
       env: { ...process.env, REGISTRY_DEPLOYMENTS: config, REGISTRY_EXPLORER_OUT: resolve(tmp, "explorer") },
