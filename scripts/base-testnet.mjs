@@ -1,4 +1,6 @@
 import { readFile, writeFile, rename } from "node:fs/promises";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { closeSync, openSync, unlinkSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createAccount, createClient } from "genlayer-js";
@@ -13,17 +15,22 @@ import {
   pad,
   parseAbi,
   parseEther,
+  zeroAddress,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { clientFor, connect, keyId } from "../explorer/registry.js";
-import { observe } from "../examples/observe.mjs";
+import { lookupReceipt, observe } from "../examples/observe.mjs";
 import { createPublicKey } from "node:crypto";
 
 const [mode = "check", arg] = process.argv.slice(2);
 if (!["check", "deploy", "verify"].includes(mode))
   throw Error("Use check [address], deploy, or verify <Visa CLI UUID>.");
-const configPath = new URL("../deployments/testnet.json", import.meta.url);
-const originalProgressPath = new URL("../deployments/.testnet-progress.json", import.meta.url);
+const configPath = process.env.REGISTRY_DEPLOYMENTS
+  ? pathToFileURL(resolve(process.env.REGISTRY_DEPLOYMENTS))
+  : new URL("../deployments/testnet.json", import.meta.url);
+const originalProgressPath = process.env.REGISTRY_DEPLOYMENTS
+  ? new URL(configPath.href + ".progress")
+  : new URL("../deployments/.testnet-progress.json", import.meta.url);
 const progressPath =
   mode === "deploy" ? new URL(originalProgressPath.href + ".deploy") : originalProgressPath;
 if (mode !== "check") {
@@ -128,13 +135,7 @@ async function receipt(name, hash) {
   return r;
 }
 async function genReceipt(hash, waitUntil) {
-  const r = await gl.waitForTransactionReceipt({
-    hash,
-    waitUntil,
-    fullTransaction: true,
-    interval: 10000,
-    retries: 720,
-  });
+  const r = await lookupReceipt(gl, hash, waitUntil);
   if (r.txExecutionResultName !== "FINISHED_WITH_RETURN" && Number(r.txExecutionResult) !== 1)
     throw Error("GenVM execution did not return successfully: " + hash);
   return r;
@@ -158,13 +159,22 @@ async function deploy(name, field, contract, args, value = 0n) {
   await save(configPath, config);
 }
 const sourceAbi = (await artifact("AgentRegistry", "GenLayerAgentRegistry")).abi;
-async function deployVerifier(field, label, args) {
+async function submitVerifier(field, label, args) {
   if (config[field]) return;
   const code = await readFile(new URL("../verifier/visa_verifier.py", import.meta.url), "utf8");
   const hash = await once(label, async () => {
     const { distribution, feeValue } = await gl.estimateTransactionFees({});
     return gl.deployContract({ code, args, fees: { distribution, feeValue } });
   });
+  // Wait for inclusion before sending the next constructor from this account.
+  const decision = await genReceipt(hash, "decided");
+  const pending = decision.txDataDecoded?.contractAddress ?? decision.data?.contract_address;
+  if (!isAddress(pending)) throw Error("Missing verifier address at decision: " + hash);
+  console.log(field, "awaiting finalization", pending);
+  return hash;
+}
+async function finalizeVerifier(field, hash) {
+  if (!hash) return;
   const result = await genReceipt(hash, "finalized");
   const ghost = result.txDataDecoded?.contractAddress ?? result.data?.contract_address;
   if (!isAddress(ghost)) throw Error("Missing deployed verifier address: " + hash);
@@ -172,36 +182,60 @@ async function deployVerifier(field, label, args) {
   await save(configPath, config);
 }
 
-async function enableVerifier(verifier) {
+async function setVerifier(name, address, verifier, allowed) {
+  const options = { address, abi: sourceAbi };
+  const enabled = await client[name].readContract({
+    ...options, functionName: "allowedVerifier", args: [verifier],
+  });
+  if (enabled === allowed) return;
+  const hash = await wallet[name].writeContract({
+    ...options, functionName: "setVerifier", args: [verifier, allowed],
+  });
+  await receipt(name, hash);
+  console.log(name, address, allowed ? "enabled" : "retired", verifier, hash);
+}
+
+async function switchVerifiers() {
   for (const name of ["source", "base"]) {
-    const options = { address: config[name].registry, abi: sourceAbi };
-    if (await client[name].readContract({ ...options, functionName: "allowedVerifier", args: [verifier] }))
-      continue;
-    const hash = await wallet[name].writeContract({
-      ...options,
-      functionName: "setVerifier",
-      args: [verifier, true],
-    });
-    await receipt(name, hash);
+    const address = config[name].registry;
+    if (config.previous) {
+      const old = config.previous[name].registry;
+      if (getAddress(old) === getAddress(address)) throw Error("Previous and replacement registries coincide.");
+      const abi = parseAbi([
+        "function previousPool() view returns (address)",
+        "function registry() view returns (address)",
+      ]);
+      for (const tier of ["faucet", "directoryFaucet"]) {
+        const pool = (name === "source" ? config.source : config)[tier];
+        const read = (functionName) => client[name].readContract({ address: pool, abi, functionName });
+        const [previous, registry] = await Promise.all([read("previousPool"), read("registry")]);
+        if (previous !== getAddress(config.previous[name][tier]) || registry !== getAddress(address))
+          throw Error("Replacement pool points to the wrong registry or claim history.");
+      }
+      for (const field of ["verifier", "sandboxVerifier"])
+        await setVerifier(name, old, config.previous[field], false);
+    }
+    for (const field of ["verifier", "sandboxVerifier"])
+      await setVerifier(name, address, config[field], true);
   }
 }
 
 if (mode === "deploy") {
   await deploy("source", "registry", "GenLayerAgentRegistry", [
     account.address,
-    86400n,
+    0n,
     config.source.mailbox,
   ]);
-  await deployVerifier("verifier", "VisaVerifier", [config.source.registry]);
+  const production = await submitVerifier("verifier", "VisaVerifier", [config.source.registry]);
+  const sandbox = await submitVerifier("sandboxVerifier", "VisaSandboxVerifier", [config.source.registry, true]);
   await deploy("base", "registry", "RemoteAgentRegistryWithISM", [
     account.address,
-    86400n,
+    0n,
     config.base.mailbox,
     4221,
     config.source.registry,
     config.base.ism,
   ]);
-  await enableVerifier(config.verifier);
   const options = { address: config.source.registry, abi: sourceAbi };
   if (
     (
@@ -228,22 +262,31 @@ if (mode === "deploy") {
     "base",
     "faucet",
     "VisaAgentFaucet",
-    [config.base.registry, parseEther("0.00001")],
+    [config.base.registry, parseEther("0.00001"), config.previous?.base.faucet || zeroAddress],
     parseEther("0.0001"),
   );
   await deploy(
     "base",
     "directoryFaucet",
     "VisaDirectoryFaucet",
-    [config.base.registry, parseEther("0.000001")],
+    [config.base.registry, parseEther("0.000001"), config.previous?.base.directoryFaucet || zeroAddress],
     parseEther("0.00001"),
   );
   // Ten native test GEN payouts per tier, independent of the Base Sepolia balances.
-  await deploy("source", "faucet", "VisaAgentFaucet", [config.source.registry, parseEther("0.1")], parseEther("1"));
-  await deploy("source", "directoryFaucet", "VisaDirectoryFaucet", [config.source.registry, parseEther("0.01")], parseEther("0.1"));
-  await deployVerifier("sandboxVerifier", "VisaSandboxVerifier", [config.source.registry, true]);
-  await enableVerifier(config.sandboxVerifier);
-  console.log("Deployment addresses saved to deployments/testnet.json");
+  await deploy(
+    "source", "faucet", "VisaAgentFaucet",
+    [config.source.registry, parseEther("0.1"), config.previous?.source.faucet || zeroAddress],
+    parseEther("1"),
+  );
+  await deploy(
+    "source", "directoryFaucet", "VisaDirectoryFaucet",
+    [config.source.registry, parseEther("0.01"), config.previous?.source.directoryFaucet || zeroAddress],
+    parseEther("0.1"),
+  );
+  await finalizeVerifier("verifier", production);
+  await finalizeVerifier("sandboxVerifier", sandbox);
+  await switchVerifiers();
+  console.log("Deployment addresses saved to", configPath.pathname);
 } else {
   if (!config.verifier || !config.base.registry) throw Error("Run deploy first");
   if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(arg || ""))

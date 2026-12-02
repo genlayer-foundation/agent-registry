@@ -4,7 +4,7 @@ pragma solidity ^0.8.28;
 import {GenLayerAgentRegistry, Observation} from "../src/AgentRegistry.sol";
 import {IMailbox} from "../src/Hyperlane.sol";
 import {VisaSignedAction} from "../src/VisaSignedAction.sol";
-import {VisaAgentFaucet} from "../src/VisaAgentFaucet.sol";
+import {VisaAgentFaucet, VisaFaucet} from "../src/VisaAgentFaucet.sol";
 import {Vm} from "./AgentRegistry.t.sol";
 
 interface FaucetVm is Vm {
@@ -28,7 +28,7 @@ contract VisaAgentFaucetTest {
         vm.warp(1000);
         registry = new GenLayerAgentRegistry(address(this), 100, IMailbox(address(0)));
         registry.setVerifier(address(this), true);
-        VisaAgentFaucet implementation = new VisaAgentFaucet(registry, 10);
+        VisaAgentFaucet implementation = new VisaAgentFaucet(registry, 10, VisaFaucet(payable(address(0))));
         faucet = VisaAgentFaucet(payable(address(0xFACE)));
         vm.etch(address(faucet), address(implementation).code);
         vm.deal(address(faucet), 100);
@@ -55,6 +55,16 @@ contract VisaAgentFaucetTest {
         observe(aliasKid, KEY, 1);
         vm.expectRevert("already claimed");
         faucet.claim(aliasKid, TO, proof());
+    }
+
+    function testReplacementSeesPriorClaim() external {
+        VisaAgentFaucet replacement = new VisaAgentFaucet(registry, 10, faucet);
+        bytes32 subject = keccak256(bytes("agent"));
+        require(!replacement.claimed(subject));
+        faucet.claim(KID, TO, proof());
+        require(replacement.claimed(subject));
+        vm.expectRevert("already claimed");
+        replacement.claim(KID, TO, proof());
     }
 
     function testRecipientAndDomainAreSigned() external {

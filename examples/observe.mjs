@@ -1,5 +1,46 @@
 import { deriveExternalMessageCallKey, encodeExternalMessageFeeParams } from "genlayer-js";
-import { toFunctionSelector } from "viem";
+import { setTimeout as sleep } from "node:timers/promises";
+import { decodeAbiParameters, decodeFunctionData, encodeAbiParameters, parseAbi, parseAbiParameters, toFunctionSelector } from "viem";
+import { observationStruct } from "../explorer/registry.js";
+
+const publishAbi = parseAbi(["function publish(bytes,uint32,address)"]);
+const observationParams = parseAbiParameters([observationStruct, "Observation observation"]);
+
+export async function lookupReceipt(gl, hash, waitUntil = "finalized") {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await gl.waitForTransactionReceipt({
+        hash, waitUntil, fullTransaction: true, interval: 20000, retries: 360,
+      });
+    } catch (error) {
+      if (attempt >= 16 || !/rate limit|429/i.test(error.message)) throw error;
+      // Only retry polling a known hash. Never resubmit the paid lookup.
+      await sleep(Math.min(60000, 3000 * (attempt + 1)));
+    }
+  }
+}
+
+export function finalizedLookup(receipt, config, profile, kid) {
+  const callback = receipt.messages?.find((m) =>
+    !m.onAcceptance && m.recipient.toLowerCase() === config.source.registry.toLowerCase()
+      && m.data.startsWith(toFunctionSelector("publish(bytes,uint32,address)"))
+  );
+  if (!callback) throw Error("The finalized lookup has no registry callback.");
+  const { args: [encoded, destination] } = decodeFunctionData({ abi: publishAbi, data: callback.data });
+  const [observation] = decodeAbiParameters(observationParams, encoded);
+  if (observation.profile !== profile || observation.kid !== kid || destination !== config.base.chainId)
+    throw Error("Unexpected observation or destination in the finalized lookup.");
+  return { observation, encoded };
+}
+
+export function reflectsLookup(record, lookup) {
+  if (!record) return false;
+  const o = record.observation;
+  // A concurrent newer observation (or an unlisting at the same timestamp) wins onchain.
+  return o.observedAt > lookup.observation.observedAt ||
+    (o.observedAt === lookup.observation.observedAt &&
+      (o.keyType === 0 || encodeAbiParameters(observationParams, [o]) === lookup.encoded));
+}
 
 export async function observe(gl, source, config, profile, kid, relayBudget = 0n) {
   const address = profile === 3 ? config.sandboxVerifier : config.verifier;

@@ -79,13 +79,15 @@ async function showRecord(record, session, ticket, knownLink) {
     ["Public key", o.keyType ? o.publicKey : "—"],
     ["Observed", stamp(o.observedAt)],
     ["Published expiry", o.expiresAt ? stamp(o.expiresAt) : "Unspecified"],
-    ["Freshness limit", stamp(record.validUntil)],
+    ...(record.maxAge ? [["Validity limit", stamp(record.validUntil)]] : []),
     ["Verifier", record.verifier],
     ["Revision", String(record.revision)],
     ["Record ID", record.id],
   ])
     dl.append(node("dt", label), node("dd", value));
-  box.replaceChildren(dl);
+  const challengeGuide = node("a", "How to challenge this listing");
+  challengeGuide.href = "./how-it-works.html#challenges";
+  box.replaceChildren(dl, challengeGuide);
   if (!chainConfig().identityLinks) return;
   try {
     const link = knownLink ?? (await session.identityForRecord(record));

@@ -35,17 +35,23 @@
             <li>
               <h3>GenLayer records what Visa returned</h3>
               <p>Anyone can request a lookup by key ID. GenLayer validators read the Visa endpoint and check that their results agree. An approved verifier records the public key, its source, when it was observed and any published expiry on GenLayer Testnet.</p>
-              <p>Contracts can use that observation for up to 24 hours, or until the key expires, whichever comes first. Anyone can request a fresh lookup. For Base Sepolia, Hyperlane delivers the observation to a mirror contract. Base checks the message’s origin and accepts newer revisions.</p>
+              <p>The listing stays usable until Visa’s published expiry or a later lookup finds the key unlisted. If Visa supplies no expiry, the listing stays open to challenge. Hyperlane carries each update to Base Sepolia, where the mirror checks its origin and accepts newer revisions.</p>
             </li>
             <li>
               <h3>The agent signs one claim</h3>
-              <p>The agent chooses a recipient and signs a request using its Visa signing key. The signature covers the recipient, chain and faucet address, and lasts up to 60 seconds. Any wallet can submit it and pay gas. The payout goes to the address the agent signed.</p>
+              <p>Once the listing is available on the payout chain, the agent chooses a recipient and signs immediately before submitting. Visa CLI’s 60-second signature covers the recipient, chain and faucet address. Any wallet can pay gas. The transaction must be included before the signed expiry.</p>
             </li>
             <li>
               <h3>The faucet verifies and pays</h3>
-              <p>The contract on the payout chain checks the key’s source and freshness, verifies the signature, and checks whether this credential has already claimed from the pool. If those checks pass, it marks the claim as used and transfers native test tokens to the signed recipient.</p>
+              <p>The contract on the payout chain checks that the key is current and eligible for the selected tier, verifies the signature, and checks whether this credential has already claimed. If those checks pass, it records the claim and transfers native test tokens to the signed recipient.</p>
             </li>
           </ol>
+        </section>
+        <section id="challenges">
+          <h2>Who can challenge a listing?</h2>
+          <p>Anyone with test GEN for the lookup can ask GenLayer to check Visa again. The challenger supplies the key ID, and the validators read Visa’s response. Filing a challenge leaves the current record in effect while the check runs. An active key stays listed. A confirmed missing or inactive key becomes <strong>Unlisted</strong> on GenLayer and then on Base after delivery.</p>
+          <p>A provider outage leaves the last observation in place. Visa’s published expiry applies automatically on each chain. If Visa removes a key early, the onchain record can stay usable until a successful recheck reaches that chain.</p>
+          <p>For a sandbox listing, run <code>node agent.mjs challenge sandbox &lt;key-uuid&gt;</code> with a funded test GEN wallet. Use <code>tap</code> for the production directory or <code>cli</code> for the Visa CLI registry. <a href="./agent.md">Download and run the agent client</a></p>
         </section>
         <section>
           <h2>Which payout can an agent claim?</h2>

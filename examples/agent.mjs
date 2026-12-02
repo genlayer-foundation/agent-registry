@@ -9,6 +9,7 @@ import {
   encodeFunctionData,
   getAddress,
   http,
+  keccak256,
   parseAbi,
   parseEventLogs,
   zeroAddress,
@@ -17,13 +18,14 @@ import { baseSepolia } from "viem/chains";
 import { privateKeyToAccount } from "viem/accounts";
 import { attest, claimArgs, claimRequest, identityRequest, visaProof } from "./faucet/proof.mjs";
 import { keyAttestation } from "./tap-sign.mjs";
-import { observe } from "./observe.mjs";
+import { finalizedLookup, lookupReceipt, observe, reflectsLookup } from "./observe.mjs";
 import { clientFor, connect, identityAbi, keyId, linksAbi, parseTokenId } from "../explorer/registry.js";
 
 const help = `Onchain Registry for Visa Agents · testnets only · Node 22+
   sandbox-register                     Enroll your public key using a Basis Theory test tenant
   status <cli|tap|sandbox> <key-uuid>  Read the Base observation and optional identity link
   observe <cli|tap|sandbox> <key-uuid> Request GenLayer verification and wait for Base
+  challenge <cli|tap|sandbox> <key-id> Recheck Visa even if a listing is current, using any gas wallet
   register "<agent name>"              Mint a Base Sepolia ERC-8004 identity to your wallet
   link-request <cli|tap> <token-id>    Print the request for your Visa signing tool
   link <cli|tap> <token-id> <key-uuid> [attestation.json]
@@ -76,7 +78,8 @@ async function main() {
     return receipt;
   };
   const profile = { cli: 1, tap: 2, sandbox: 3 }[args[0]] || 0;
-  if ((linkCommand || cmd === "status" || cmd === "observe") && !profile)
+  const lookup = ["status", "observe", "challenge"].includes(cmd);
+  if ((linkCommand || lookup) && !profile)
     throw Error("Choose cli, tap or sandbox.");
   if (linkCommand && profile === 3)
     throw Error("Sandbox test keys can claim the small payout. ERC-8004 links require a production key.");
@@ -99,8 +102,8 @@ async function main() {
       source === 3,
     );
   }
-  if (cmd === "status" || cmd === "observe") {
-    const kid = uuid(args[1]),
+  if (lookup) {
+    const kid = profile === 1 && /^[A-Za-z0-9_-]{43}$/.test(args[1] || "") ? args[1] : uuid(args[1]),
       id = keyId(profile, kid);
     const status = async () => {
       const session = await connect(net);
@@ -109,7 +112,7 @@ async function main() {
       return { record, identity: link };
     };
     let result = await status();
-    if (cmd === "status" || result.record?.current) return print(result);
+    if (cmd === "status" || (cmd === "observe" && result.record?.current)) return print(result);
     if ((await source.getChainId()) !== testnetBradbury.id) throw Error("Wrong GenLayer RPC");
     if (!c.verifier || !c.source.scan)
       throw Error(
@@ -118,21 +121,17 @@ async function main() {
     const gl = createClient({ chain: testnetBradbury, endpoint: c.source.rpc, account: credential() });
     const hash = await observe(gl, source, c, profile, kid, BigInt(process.env.RELAY_BUDGET_WEI || 0));
     console.error("GenLayer verification submitted", hash, ". Keep this hash. Use status to resume reading.");
-    const receipt = await gl.waitForTransactionReceipt({
-      hash,
-      waitUntil: "finalized",
-      fullTransaction: true,
-      interval: 10000,
-      retries: 720,
-    });
-    if (receipt.txExecutionResultName !== "FINISHED_WITH_RETURN")
+    const receipt = await lookupReceipt(gl, hash);
+    if (receipt.txExecutionResultName !== "FINISHED_WITH_RETURN" && Number(receipt.txExecutionResult) !== 1)
       throw Error("GenLayer verification failed: " + hash);
+    const verified = finalizedLookup(receipt, c, profile, kid);
     for (let i = 0; i < 180; i++) {
       result = await status();
-      if (result.record?.current) return print(result);
+      if (reflectsLookup(result.record, verified))
+        return print({ transaction: hash, lookup: verified.observation.keyType ? "Listed" : "Unlisted", ...result });
       await sleep(10000);
     }
-    throw Error("Base delivery is pending. Use status to check again.");
+    throw Error("The finalized result is pending on " + net.name + ". Use status to check again.");
   }
   if (cmd === "register") {
     const name = args[0]?.trim();
@@ -227,14 +226,32 @@ async function main() {
     );
     if (cmd === "claim-request") return print(req);
     const kid = directory ? uuid(args[2]) : undefined;
-    const response = await signature(req, kid, args[directory ? 3 : profile ? 2 : 1], profile || 1);
-    const params = claimArgs(req, recipient, response);
-    if (directory && params[0] !== kid) throw Error("Different directory key signed the request.");
     const abi = parseAbi([
       proofStruct,
       directory ? "function claim(uint8,string,address,Proof)" : "function claim(string,address,Proof)",
+      "function registry() view returns (address)",
+      "function drip() view returns (uint256)",
+      "function claimed(bytes32) view returns (bool)",
       "event Claimed(bytes32 indexed agentHash,address indexed recipient,bytes32 indexed recordId,uint256 amount)",
     ]);
+    credential();
+    const [registry, amount, balance] = await Promise.all([
+      view(address, abi, "registry"), view(address, abi, "drip"), client.getBalance({ address }),
+    ]);
+    if (getAddress(registry) !== getAddress(net.registry)) throw Error("Faucet uses a different registry.");
+    if (balance < amount) throw Error("The selected faucet needs more test funds.");
+    if (directory) {
+      const { record } = await connect(net);
+      const listing = await record(keyId(profile, kid));
+      if (!listing?.current || listing.observation.directory !== (profile === 3 ? 2 : 1))
+        throw Error("This key is ineligible. Check its listing before signing.");
+      if (await view(address, abi, "claimed", [keccak256(listing.observation.publicKey)]))
+        throw Error("This directory key has already claimed on this chain.");
+    }
+    // Prepare the chain state first. Only simulation and submission need the signed proof.
+    const response = await signature(req, kid, args[directory ? 3 : profile ? 2 : 1], profile || 1);
+    const params = claimArgs(req, recipient, response);
+    if (directory && params[0] !== kid) throw Error("Different directory key signed the request.");
     const receipt = await submit({
       address,
       abi,

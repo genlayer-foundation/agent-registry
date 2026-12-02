@@ -12,6 +12,7 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { keyAttestation } from "../examples/tap-sign.mjs";
 import { claimArgs, claimRequest, identityRequest, visaProof } from "../examples/faucet/proof.mjs";
 import { clientFor, connect, identityAbi, keyId } from "../explorer/registry.js";
+import { finalizedLookup, reflectsLookup } from "../examples/observe.mjs";
 
 const children = [];
 function stop() {
@@ -104,18 +105,18 @@ try {
   const ghost = g.accounts[1];
   const outbound = await g.deploy(mail, []),
     inbound = await b.deploy(mail, []);
-  g.c.registry = await g.deploy(source, [g.accounts[0], 86400n, outbound]);
+  g.c.registry = await g.deploy(source, [g.accounts[0], 0n, outbound]);
   // The local mailbox also provides a contract address for the fixture ISM getter.
-  b.c.registry = await b.deploy(mirror, [b.accounts[0], 86400n, inbound, 4221, g.c.registry, inbound]);
+  b.c.registry = await b.deploy(mirror, [b.accounts[0], 0n, inbound, 4221, g.c.registry, inbound]);
   await g.send(g.c.registry, source, "setVerifier", [ghost, true]);
   await b.send(b.c.registry, mirror, "setVerifier", [ghost, true]);
   await g.send(g.c.registry, source, "setMirror", [84532, b.c.registry]);
   const drip = parseEther("0.00001");
-  const f = await b.deploy(faucet, [b.c.registry, drip], 10n * drip);
+  const f = await b.deploy(faucet, [b.c.registry, drip, zeroAddress], 10n * drip);
   const small = drip / 10n;
-  const directoryPool = await b.deploy(directoryFaucet, [b.c.registry, small], 10n * small);
-  g.c.faucet = await g.deploy(faucet, [g.c.registry, parseEther("0.1")], parseEther("1"));
-  g.c.directoryFaucet = await g.deploy(directoryFaucet, [g.c.registry, parseEther("0.01")], parseEther("0.1"));
+  const directoryPool = await b.deploy(directoryFaucet, [b.c.registry, small, zeroAddress], 10n * small);
+  g.c.faucet = await g.deploy(faucet, [g.c.registry, parseEther("0.1"), zeroAddress], parseEther("1"));
+  g.c.directoryFaucet = await g.deploy(directoryFaucet, [g.c.registry, parseEther("0.01"), zeroAddress], parseEther("0.1"));
   const kid = "11111111-2222-4333-8444-555555555555";
   const { publicKey, privateKey } = generateKeyPairSync("ed25519");
   const jwk = publicKey.export({ format: "jwk" });
@@ -178,6 +179,8 @@ try {
         body = await g.call(outbound, mail, "body");
       const delivery = await b.send(inbound, mail, "deliver", [b.c.registry, 4221, sender, body]);
       console.log("Local mirror delivery", delivery.transactionHash);
+      return finalizedLookup({ messages: [{ recipient: g.c.registry, data, onAcceptance: false }] },
+        { source: g.c, base: b.c }, profile, id);
     }
   }
   await observe(kid, listing, 84532);
@@ -297,6 +300,17 @@ try {
     ...claimArgs(dirReq, owner, keyAttestation(dirReq, tapKid, tap.privateKey, sandbox)),
   ];
   const sendSmall = (args) => b.send(directoryPool, directoryFaucet, "claim", args, otherOwner);
+  const beforeChallenge = await Promise.all([g, b].map(n => n.reader.request({ method: "evm_snapshot" })));
+  const unlisted = await observe(tapKid, { agent: { agentType: "known" }, key: { id: tapKid, status: "revoked" } }, 84532, 3);
+  assert.equal(reflectsLookup(sandboxRecord, unlisted), false);
+  for (const n of [g, b]) {
+    const r = await (await connect(n.c)).record(keyId(3, tapKid));
+    assert.equal(r.status, "Unlisted");
+    assert.equal(reflectsLookup(r, unlisted), true);
+  }
+  await assert.rejects(sendSmall(smallClaim(3, true)), /ineligible key/);
+  for (const [i, n] of [g, b].entries())
+    await n.reader.request({ method: "evm_revert", params: [beforeChallenge[i]] });
   await assert.rejects(sendSmall(smallClaim(2, true)), /invalid signature/);
   await assert.rejects(sendSmall(smallClaim(3, false)), /invalid signature/);
   const beforeSmall = await b.reader.request({ method: "evm_snapshot" });

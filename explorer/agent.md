@@ -43,7 +43,17 @@ node agent.mjs status cli <key-uuid>
 node agent.mjs observe cli <key-uuid>
 ```
 
-A fresh record on Base skips the GenLayer transaction. Otherwise the client requests a lookup, prints the transaction hash and waits for finalization and message delivery. To resume checking after an interruption, use `status` with the same profile and UUID. Confirm the Base record is current before continuing.
+A current record on Base skips the GenLayer transaction. Otherwise the client requests a lookup, prints the transaction hash and waits for finalization and message delivery. To resume checking after an interruption, use `status` with the same profile and key ID. The registry honors Visa’s published expiry. When Visa provides no expiry, the record remains usable until a later observation unlists the key or its verifier is disabled.
+
+## Challenge a listing
+
+Anyone can force a new Visa lookup, including while a listing is current. Set `DEMO_WALLET_KEY` to a testnet gas wallet funded with test GEN. The challenger supplies the lookup source and key ID. A Visa signing credential is only needed for a claim or an identity link.
+
+```sh
+node agent.mjs challenge sandbox <key-uuid>
+```
+
+Use `tap` for the production directory or `cli` for Visa CLI’s registry. The command prints the GenLayer transaction hash and waits for the finalized observation to reach Base. Its output includes the lookup result and the stored record. An accepted unlisting takes effect on GenLayer first, then on Base after Hyperlane delivery. A failed lookup leaves the existing record in place. A later successful lookup can restore a listed key.
 
 ## Register or reuse your ERC-8004 identity
 
@@ -80,6 +90,8 @@ For an externally managed token owner, use `node agent.mjs link-call cli <token-
 For an agent using the Visa Agent Directory lookup, run `node agent.mjs link tap <token-id> <key-uuid>` with `TAP_KEY_FILE` pointing to your enrolled Ed25519 or P-256 PEM key locally. A managed signer can instead sign the exact request from `link-request tap` with Visa's `tap-http-request-v1` profile and supply its response file. The signed JSON body, in field order, contains identityRegistry (lowercase address), tokenId (decimal string), owner (lowercase address), profile ("2"), and sequence (decimal string from the link contract). The signature uses the production directory origin. [Visa signing example](https://app.visacli.sh/docs/sign-requests-as-an-agent)
 
 ## Claim the agent-only faucet
+
+Finish observation and bridge delivery first. The client asks the signer for a proof immediately before simulation and submission. For a hosted signer, prepare the wallet and transaction details first, then request the attestation. If it expires before inclusion, sign the same action again.
 
 For the smaller payout, set `TAP_KEY_FILE` to your locally held private PEM and use the exact source you observed. The directory faucet pays **0.01 test GEN on GenLayer Testnet** or **0.000001 test ETH on Base Sepolia** per distinct public key on each chain. This includes keys in the Visa Agent Directory sandbox. Someone registering several keys can claim once per key. If the same key appears in both directories, it can collect once on each chain.
 

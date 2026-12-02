@@ -186,5 +186,32 @@ contract AgentRegistryTest {
         require(!source.isCurrent(id) && !target.isCurrent(id));
     }
 
+    function testOpenListingSurvivesAWeekUntilAChallengeAndHonorsIssuerExpiry() external {
+        source = new GenLayerAgentRegistry(address(this), 0, outbound);
+        target = new RemoteAgentRegistry(address(this), 0, address(inbound), ORIGIN, address(source));
+        source.setVerifier(BRADBURY, true);
+        target.setVerifier(BRADBURY, true);
+        source.setMirror(TEMPO, address(target));
+        Observation memory o = Observation(1, KID, START, 0, 1, new bytes(32), "agent", 1);
+        vm.prank(BRADBURY);
+        source.publish{value: 7}(abi.encode(o), TEMPO, address(this));
+        bytes memory original = outbound.body();
+        deliver(original);
+        uint64 weekLater = START + 7 days;
+        vm.warp(weekLater);
+        require(source.isCurrent(id) && target.isCurrent(id));
+        publish(BRADBURY, weekLater, false, TEMPO, 7);
+        require(!source.isCurrent(id) && target.isCurrent(id));
+        deliver(outbound.body());
+        deliver(original);
+        require(!source.isCurrent(id) && !target.isCurrent(id));
+        vm.warp(weekLater + 1);
+        publish(BRADBURY, weekLater + 1, true, TEMPO, 7);
+        deliver(outbound.body());
+        require(source.isCurrent(id) && target.isCurrent(id));
+        vm.warp(weekLater + 1 + 2 hours);
+        require(!source.isCurrent(id) && !target.isCurrent(id));
+    }
+
     receive() external payable {}
 }

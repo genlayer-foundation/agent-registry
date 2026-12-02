@@ -33,7 +33,7 @@ abstract contract AgentRegistry {
     event Updated(bytes32 indexed id, uint64 revision, address indexed verifier);
 
     constructor(address admin_, uint64 maxAge_) {
-        require(admin_ != address(0) && maxAge_ != 0, "invalid config");
+        require(admin_ != address(0), "invalid config");
         admin = admin_;
         maxAge = maxAge_;
     }
@@ -65,7 +65,8 @@ abstract contract AgentRegistry {
         Record storage r = records[id];
         Observation storage o = r.observation;
         return allowedVerifier[r.verifier] && o.keyType != 0 && o.observedAt <= block.timestamp
-            && block.timestamp < uint256(o.observedAt) + maxAge && (o.expiresAt == 0 || block.timestamp < o.expiresAt);
+            && (maxAge == 0 || block.timestamp < uint256(o.observedAt) + maxAge)
+            && (o.expiresAt == 0 || block.timestamp < o.expiresAt);
     }
 }
 

@@ -6,7 +6,10 @@ import {AgentRegistry, Record} from "./AgentRegistry.sol";
 
 /// Independently funded testnet payout, once per listed signing key.
 contract VisaDirectoryFaucet is VisaFaucet {
-    constructor(AgentRegistry registry_, uint256 drip_) payable VisaFaucet(registry_, drip_) {
+    constructor(AgentRegistry registry_, uint256 drip_, VisaFaucet previous_)
+        payable
+        VisaFaucet(registry_, drip_, previous_)
+    {
         require(block.chainid == 84532 || block.chainid == 4221, "testnets only");
     }
 

@@ -10,8 +10,9 @@ import {
   zeroAddress,
 } from "viem";
 
+export const observationStruct = "struct Observation { uint8 profile; string kid; uint64 observedAt; uint64 expiresAt; uint8 keyType; bytes publicKey; string agentId; uint8 directory; }";
 export const registryAbi = parseAbi([
-  "struct Observation { uint8 profile; string kid; uint64 observedAt; uint64 expiresAt; uint8 keyType; bytes publicKey; string agentId; uint8 directory; }",
+  observationStruct,
   "struct Record { uint64 revision; address verifier; Observation observation; }",
   "function get(bytes32 id) view returns (Record)",
   "function isCurrent(bytes32 id) view returns (bool)",
@@ -75,16 +76,16 @@ export async function connect(chain) {
     const [r, current] = await Promise.all([read("get", [id]), read("isCurrent", [id])]);
     if (r.revision === 0n) return null;
     const o = r.observation;
-    const freshnessLimit = o.observedAt + maxAge;
-    const validUntil = o.expiresAt !== 0n && o.expiresAt < freshnessLimit ? o.expiresAt : freshnessLimit;
+    const ageLimit = maxAge === 0n ? 0n : o.observedAt + maxAge;
+    const validUntil = ageLimit && (!o.expiresAt || ageLimit < o.expiresAt) ? ageLimit : o.expiresAt;
     let status = "Current";
     if (!current) {
       if (!o.keyType) status = "Unlisted";
-      else if (block.timestamp >= validUntil) status = "Expired";
+      else if (validUntil && block.timestamp >= validUntil) status = "Expired";
       else if (!(await read("allowedVerifier", [r.verifier]))) status = "Verifier disabled";
       else status = "Not current";
     }
-    return { ...r, id, current, status, validUntil };
+    return { ...r, id, current, status, validUntil, maxAge };
   }
   async function page(index) {
     const count = await read("recordCount");
