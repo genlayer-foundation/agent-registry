@@ -4,18 +4,22 @@
     "chainId": 4221,
     "rpc": "https://rpc.testnet-chain.genlayer.com",
     "scan": "https://scan.testnet-chain.genlayer.com",
-    "registry": null,
-    "mailbox": "0x6Ee210B4c78D03cE422da56ccfA7f89e7bCfDc38"
+    "registry": "0x8f50790c625eb513103a46ca6ba0bdfa8a1736f1",
+    "mailbox": "0x6Ee210B4c78D03cE422da56ccfA7f89e7bCfDc38",
+    "identityRegistry": null,
+    "identityLinks": null
   },
   "base": {
     "name": "Base Sepolia",
     "chainId": 84532,
     "rpc": "https://sepolia.base.org",
     "scan": "https://sepolia.basescan.org",
-    "registry": null,
+    "registry": "0x8f50790c625eb513103a46ca6ba0bdfa8a1736f1",
     "mailbox": "0x6966b0E55883d49BFB24539356a2f8A673E02039",
-    "ism": "0x20952b72Cc55c6e16C90D29C9AACBD03eeF56C64"
+    "ism": "0x20952b72Cc55c6e16C90D29C9AACBD03eeF56C64",
+    "identityRegistry": "0x8004A818BFB912233c491871b3d84c89A494BD9e",
+    "identityLinks": "0xd84521c02581c7e1debe23b2bcbb47b0b8f50cd2"
   },
-  "verifier": null,
-  "faucet": null
+  "verifier": "0x5100CA1789779551e79092e0B3C9f594B28B2194",
+  "faucet": "0xea320305d5cb8dd273f086b894c655e7b708cf7a"
 }
