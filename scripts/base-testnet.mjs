@@ -252,7 +252,7 @@ if (mode === "deploy") {
     // authorizes its ghost on both chains only after the constructor is finalized.
     const deployment = JSON.parse(await readFile(new URL(originalProgressPath.href + ".deploy")));
     if (!deployment.VisaSandboxVerifier) throw Error("Deploy the sandbox verifier first.");
-    const accepted = await genReceipt(deployment.VisaSandboxVerifier, "accepted");
+    const accepted = await genReceipt(deployment.VisaSandboxVerifier, "decided");
     const ghost = accepted.txDataDecoded?.contractAddress ?? accepted.data?.contract_address;
     if (!isAddress(ghost)) throw Error("Missing sandbox verifier address.");
     config.sandboxVerifier = ghost;
