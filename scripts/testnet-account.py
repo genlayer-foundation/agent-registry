@@ -27,8 +27,5 @@ if sys.argv[1:] in (["create"], ["address"]):
 elif sys.argv[1:2] == ["base"] and sys.argv[2:3] in (["deploy"], ["verify"], ["check"]):
     os.environ["REGISTRY_DEPLOYER_KEY"] = "0x" + account.key.hex().removeprefix("0x")
     os.execvp("node", ["node", "scripts/base-testnet.mjs", *sys.argv[2:]])
-elif sys.argv[1:] == ["faucet"]:
-    os.environ["FAUCET_ISSUER_KEY"] = "0x" + account.key.hex().removeprefix("0x")
-    os.execvp("node", ["node", "examples/faucet/server.mjs"])
 else:
-    raise SystemExit("Use create, address, base {check|deploy|verify}, or faucet.")
+    raise SystemExit("Use create, address, or base {check|deploy|verify}.")

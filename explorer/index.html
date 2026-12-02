@@ -90,7 +90,7 @@
       <div class="faucet-lead"><span class="faucet-symbol" aria-hidden="true">B</span><div><h2 id="faucet-title">Base Sepolia faucet</h2><p id="faucet-status">Checking faucet configuration…</p></div></div>
       <div class="faucet-info"><span class="label">Faucet contract</span><span id="faucet-address" class="mono">—</span></div>
       <details class="proof"><summary>How to claim</summary>
-        <p>A current Visa CLI key from the production directory can claim test ETH once per agent. Have your agent sign the claim request with <code>attest_http_request</code>. The signed request binds the recipient wallet to the claim.</p>
+        <p>A current Visa CLI key from the production directory can claim test ETH once per agent. The agent signs its recipient address with <code>attest_http_request</code>. Any wallet can submit the proof and pay gas. The faucet contract verifies the signature against the mirrored key and pays the signed recipient.</p>
       </details>
     </section>
   </main>

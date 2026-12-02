@@ -8,14 +8,11 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createWalletClient, defineChain, http, pad, parseEther } from "viem";
-import { faucetServer } from "../examples/faucet/server.mjs";
-import { claimPath, digest } from "../examples/faucet/proof.mjs";
+import { claimArgs, claimRequest } from "../examples/faucet/proof.mjs";
 import { clientFor, connect, keyId } from "../explorer/registry.js";
 
-const children = [],
-  cleanup = [];
+const children = [];
 function stop() {
-  for (const close of cleanup) close();
   for (const p of children) p.kill();
 }
 process.on("exit", stop);
@@ -97,7 +94,7 @@ try {
   await b.send(b.c.registry, mirror, "setVerifier", [ghost, true]);
   await g.send(g.c.registry, source, "setMirror", [84532, b.c.registry]);
   const drip = parseEther("0.00001");
-  const f = await b.deploy(faucet, [b.c.registry, b.accounts[0], drip], 10n * drip);
+  const f = await b.deploy(faucet, [b.c.registry, drip], 10n * drip);
   const kid = "11111111-2222-4333-8444-555555555555";
   const { publicKey, privateKey } = generateKeyPairSync("ed25519");
   const jwk = publicKey.export({ format: "jwk" });
@@ -173,37 +170,24 @@ try {
   assert.equal((await dst.record(recordId)).current, true);
   console.log("Explorer returned two GenLayer keys and one mirrored key at pinned blocks.");
 
-  const origin = "https://faucet.example",
-    path = claimPath(84532, f);
-  const server = faucetServer({
-    origin,
-    chain: b.c,
-    faucet: f,
-    issue: async (args) => (await b.send(f, faucet, "claim", args)).transactionHash,
-  });
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  cleanup.push(() => server.close());
-  const endpoint = "http://127.0.0.1:" + server.address().port + path;
-  const recipient = b.accounts[5],
-    body = JSON.stringify({ recipient });
+  const authority = await b.call(f, faucet, "AUTHORITY");
+  const path = await b.call(f, faucet, "claimPath");
+  const recipient = b.accounts[5];
+  const request = claimRequest("https://" + authority + path, recipient);
   const before = await b.reader.getBalance({ address: recipient });
   const headers = {
-    accept: "*/*",
-    "content-type": "application/json",
-    "signature-agent": '"https://agenticdirectory.visa.com"',
-    "content-digest": "sha-256=:" + digest(body) + ":",
+    "content-digest": "sha-256=:" + Buffer.from(request.body_sha256, "base64url").toString("base64") + ":",
   };
   const fields = {
     "@method": "POST",
     "@scheme": "https",
-    "@authority": "faucet.example",
+    "@authority": authority,
     "@path": path,
     "@query": "?",
     "content-digest": headers["content-digest"],
     accept: "*/*",
     "content-type": "application/json",
-    "signature-agent": headers["signature-agent"],
+    "signature-agent": '"https://agenticdirectory.visa.com"',
   };
   const covered = Object.keys(fields)
     .map((k) => '"' + k + '"')
@@ -227,29 +211,33 @@ try {
   ].join("\n");
   headers["signature-input"] = "sig2=" + params;
   headers.signature = "sig2=:" + sign(null, Buffer.from(base), privateKey).toString("base64") + ":";
-  const post = (body, headers) => fetch(endpoint, { method: "POST", body, headers });
-  assert.equal((await post(JSON.stringify({ recipient: b.accounts[6] }), headers)).status, 403);
+  const args = claimArgs(request, recipient, { ok: true, request, headers });
+  const relayer = b.accounts[7];
+  const options = { address: f, abi: faucet.abi, functionName: "claim", account: relayer };
+  const simulate = (args) => b.reader.simulateContract({ ...options, args });
+  await assert.rejects(simulate([kid, b.accounts[6], args[2]]), /invalid signature/);
   const other = generateKeyPairSync("ed25519");
-  assert.equal(
-    (
-      await post(body, {
-        ...headers,
-        signature: "sig2=:" + sign(null, Buffer.from(base), other.privateKey).toString("base64") + ":",
-      })
-    ).status,
-    403,
+  const wrongHeaders = {
+    ...headers,
+    signature: "sig2=:" + sign(null, Buffer.from(base), other.privateKey).toString("base64") + ":",
+  };
+  await assert.rejects(
+    simulate(claimArgs(request, recipient, { ok: true, request, headers: wrongHeaders })),
+    /invalid signature/,
   );
-  const paid = await post(body, headers);
-  const answer = await paid.json();
-  assert.equal(paid.status, 200, JSON.stringify(answer));
+  const checked = await simulate(args);
+  const paid = await b.receipt(await b.writer.writeContract(checked.request));
   assert.equal(
-    await b.reader.getBalance({ address: recipient, blockNumber: (await b.reader.getBlock()).number }),
+    await b.reader.getBalance({ address: recipient, blockNumber: paid.blockNumber }),
     before + drip,
   );
-  assert.equal((await post(body, headers)).status, 409);
+  await assert.rejects(simulate(args), /already claimed/);
   console.log(
-    "Signed faucet request paid 0.00001 local ETH once. Replays, changed recipients and wrong keys were rejected.",
-    answer.transaction,
+    "Faucet contract verified Ed25519 and paid 0.00001 local ETH from an unrelated relayer's transaction.",
+    "Gas used:",
+    String(paid.gasUsed),
+    "Transaction:",
+    paid.transactionHash,
   );
   if (process.argv.includes("--live-sample")) {
     const sample = "cc4d9905-a79e-4d73-b21a-148cabadc1aa";

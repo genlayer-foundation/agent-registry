@@ -221,7 +221,7 @@ if (mode === "deploy") {
     "base",
     "faucet",
     "VisaAgentFaucet",
-    [config.base.registry, process.env.FAUCET_ISSUER_ADDRESS || account.address, parseEther("0.00001")],
+    [config.base.registry, parseEther("0.00001")],
     parseEther("0.0001"),
   );
   console.log("Deployment addresses saved to deployments/testnet.json");

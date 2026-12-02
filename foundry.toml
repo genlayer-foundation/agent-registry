@@ -4,3 +4,4 @@ test = "test"
 solc_version = "0.8.28"
 evm_version = "cancun"
 optimizer = true
+remappings = ["crypto-lib/=lib/crypto-lib/", "@solidity/=lib/crypto-lib/src/"]

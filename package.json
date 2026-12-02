@@ -5,7 +5,7 @@
   "scripts": {
     "explorer": "node scripts/explorer.mjs --serve",
     "build:explorer": "node scripts/explorer.mjs",
-    "faucet": "node examples/faucet/server.mjs",
+    "faucet": "node examples/faucet/claim.mjs",
     "base": "node scripts/base-testnet.mjs",
     "test:demo": "node scripts/local-demo.mjs --check",
     "demo": "node scripts/local-demo.mjs"
