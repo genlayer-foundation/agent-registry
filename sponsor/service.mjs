@@ -63,7 +63,8 @@ export function createSponsor({ db, chain, checkVisa, dailyLimit, maxFee, now = 
     validateKey(profile, kid);
     let row = recent.get(profile, kid);
     const records = await chain.records(profile, kid);
-    let state, consensus;
+    let state;
+    let consensus = ["published", "unlisted"].includes(row?.state) ? "FINALIZED" : undefined;
     if (records.source.current) {
       if (records.base.current === null) state = "mirror_unavailable";
       else

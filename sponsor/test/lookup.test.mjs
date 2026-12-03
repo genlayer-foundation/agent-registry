@@ -82,7 +82,9 @@ test("parallel requests share one payment through restart, finality and mirror d
   f.state.base = { current: null, revision: null, observedAt: null };
   assert.equal((await recovered.request("tap", kid)).state, "mirror_unavailable");
   f.state.base = listed;
-  assert.equal((await recovered.request("tap", kid)).state, "current");
+  const mirrored = await recovered.request("tap", kid);
+  assert.equal(mirrored.state, "current");
+  assert.equal(mirrored.consensus, "FINALIZED");
   assert.equal(f.state.paid, 1);
 });
 
