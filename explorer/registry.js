@@ -42,6 +42,32 @@ export function parseTokenId(input) {
   return BigInt(input);
 }
 
+export const cardVerifiedType = keccak256(stringToHex("CARD_VERIFIED"));
+const issuerAbi = parseAbi([
+  "function registry() view returns (address)",
+  "function issuerClaims() view returns (address)",
+  "function trustedIssuers() view returns (address[])",
+  "function resolve(address,bytes32,bytes32) view returns ((bytes32 keyHash,bytes32 subject,uint64 expiresAt),bool)",
+]);
+const evidenceLabels = {
+  unlisted: "Unlisted",
+  visa_cli_card: "Verified with Visa",
+  visa_cli_listing: "Visa CLI listing",
+  production_directory_key: "Production directory key",
+  sandbox_directory_key: "Sandbox directory key",
+  unknown: "Unknown source",
+};
+
+function evidenceFor(observation) {
+  let kind = "unknown";
+  if (!observation.keyType) kind = "unlisted";
+  else if (observation.profile === 1)
+    kind = observation.directory === 1 ? "visa_cli_card" : "visa_cli_listing";
+  else if (observation.profile === 2 && observation.directory === 1) kind = "production_directory_key";
+  else if (observation.profile === 3 && observation.directory === 2) kind = "sandbox_directory_key";
+  return { kind, label: evidenceLabels[kind], authority: profileName(observation.profile), issuerClaims: [] };
+}
+
 export const pageSize = 10;
 export function verifiedWithVisa(link, record) {
   return Boolean(link?.current && record?.current && record.observation.profile === 1 && record.observation.directory === 1);
@@ -75,6 +101,42 @@ export async function connect(chain) {
       blockNumber: block.number,
     });
   const maxAge = await read("maxAge");
+  const issuerRead = (address, functionName, args = []) =>
+    client.readContract({
+      address,
+      abi: issuerAbi,
+      functionName,
+      args,
+      blockNumber: block.number,
+    });
+  let trusted;
+  function trustedIssuers() {
+    if (!chain.issuerClaims || !chain.cardFaucet) return Promise.resolve([]);
+    trusted ??= Promise.all([
+      issuerRead(chain.issuerClaims, "registry"),
+      issuerRead(chain.cardFaucet, "issuerClaims"),
+      issuerRead(chain.cardFaucet, "trustedIssuers"),
+    ]).then(([registry, claims, issuers]) => {
+      if (registry !== getAddress(chain.registry) || claims !== getAddress(chain.issuerClaims))
+        throw Error("Issuer contracts use a different registry");
+      return issuers;
+    });
+    return trusted;
+  }
+  async function issuerStatus(issuer, id, type = cardVerifiedType) {
+    if (!chain.issuerClaims || !chain.cardFaucet) throw Error("Issuer contracts unavailable on this network");
+    const [[a, current], list] = await Promise.all([
+      issuerRead(chain.issuerClaims, "resolve", [issuer, id, type]),
+      trustedIssuers(),
+    ]);
+    return {
+      issuer: getAddress(issuer),
+      claimType: type,
+      ...a,
+      current,
+      trusted: list.includes(getAddress(issuer)),
+    };
+  }
   async function record(id) {
     const [r, current] = await Promise.all([read("get", [id]), read("isCurrent", [id])]);
     if (r.revision === 0n) return null;
@@ -88,7 +150,19 @@ export async function connect(chain) {
       else if (!(await read("allowedVerifier", [r.verifier]))) status = "Verifier disabled";
       else status = "Not current";
     }
-    return { ...r, id, current, status, validUntil, maxAge };
+    const evidence = evidenceFor(o);
+    if (current && o.profile === 2 && o.directory === 1) {
+      const statements = await Promise.all(
+        (await trustedIssuers()).map((issuer) => issuerStatus(issuer, id)),
+      );
+      evidence.issuerClaims = statements.filter((s) => s.current);
+    }
+    evidence.faucetTiers = [];
+    if (current && ["production_directory_key", "sandbox_directory_key"].includes(evidence.kind))
+      evidence.faucetTiers.push("directory");
+    if (current && (evidence.kind === "visa_cli_card" || evidence.issuerClaims.length > 0))
+      evidence.faucetTiers.push("card");
+    return { ...r, id, current, status, validUntil, maxAge, evidence };
   }
   async function page(index) {
     const count = await read("recordCount");
@@ -146,5 +220,5 @@ export async function connect(chain) {
     const [exists, tokenId] = await readLink("tokenFor", [hash]);
     return exists ? identity(tokenId) : null;
   }
-  return { block, record, page, forAgent, identity, identityForAgent, identityForRecord };
+  return { block, record, page, forAgent, issuerStatus, identity, identityForAgent, identityForRecord };
 }

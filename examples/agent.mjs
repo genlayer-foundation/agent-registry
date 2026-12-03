@@ -1,5 +1,8 @@
 // Downloadable Node client for the read-only explorer. Transactions run in the agent's environment.
-import { readFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { readFile, mkdtemp, writeFile, rm } from "node:fs/promises";
 import { createPrivateKey } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createClient } from "genlayer-js";
@@ -32,6 +35,8 @@ const help = `Onchain Registry for Visa Agents · testnets only · Node 22+
   link <cli|tap> <token-id> <key-uuid> [attestation.json]
   link-call <cli|tap> <token-id> <key-uuid> [attestation.json]
                                        Prepare calldata for the token owner's wallet
+  issuer-status <issuer> <key-uuid> [claim-type hash]    Read issuer evidence and faucet trust
+  claim-issuer <issuer> <recipient> <key-uuid> [attestation.json]    Claim the card tier with an issuer attestation
   claim-request <recipient>            Print the Visa CLI faucet signing request
   claim <recipient> [attestation.json]
   claim-request <tap|sandbox> <recipient>
@@ -39,7 +44,7 @@ const help = `Onchain Registry for Visa Agents · testnets only · Node 22+
   REGISTRY_NETWORK=source selects native test GEN. Base Sepolia pays bridged test GEN and uses ETH for gas.
   Set DEMO_WALLET_KEY only in your local environment for transactions.
   CLI signing uses visa-tool or the supplied attest_http_request response.
-  TAP signing uses a supplied response or the registered key at TAP_KEY_FILE.
+  TAP signing uses TAP_KEY_FILE, an attestation file, or TASKMARKET_BIN for a production faucet claim.
   Keep deployments.json beside this file. No repository checkout is required.`;
 async function main() {
   const [cmd, ...args] = process.argv.slice(2);
@@ -96,12 +101,75 @@ async function main() {
     const session = await connect(net);
     const link = await session.identity(tokenId);
     const record = link?.current ? await session.record(link.recordId) : null;
-    return print({ chainId: net.chainId, identityRegistry: net.identityRegistry, tokenId, block: session.block.number,
-      verifiedWithVisa: verifiedWithVisa(link, record), link, record });
+    const visaCard = verifiedWithVisa(link, record);
+    const issuerCard = Boolean(link?.current && record?.evidence.issuerClaims.length);
+    return print({
+      chainId: net.chainId,
+      identityRegistry: net.identityRegistry,
+      tokenId,
+      block: session.block.number,
+      verifiedWithVisa: visaCard,
+      trustedIssuerCardCheck: issuerCard,
+      eligibleForCardTier: visaCard || issuerCard,
+      link,
+      record,
+    });
   }
-  async function signature(request, kid, responseFile, source) {
+  if (cmd === "issuer-status") {
+    const [issuer, kid, type] = args;
+    if (type !== undefined && !/^0x[0-9a-fA-F]{64}$/.test(type)) throw Error("Use a bytes32 claim type hash");
+    return print(await (await connect(net)).issuerStatus(getAddress(issuer), keyId(2, uuid(kid)), type));
+  }
+  async function signature(request, kid, responseFile, source, body) {
     if (responseFile) return JSON.parse(await readFile(responseFile));
     if (source === 1) return attest(request);
+    if (process.env.TASKMARKET_BIN && source === 2 && body !== undefined) {
+      const dir = await mkdtemp(join(tmpdir(), "visa-faucet-"));
+      try {
+        const path = join(dir, "body.json");
+        await writeFile(path, body, { mode: 0o600 });
+        const env = { ...process.env };
+        for (const name of [
+          "DEMO_WALLET_KEY",
+          "REGISTRY_DEPLOYER_KEY",
+          "FAUCET_RELAYER_KEY",
+          "IDENTITY_OWNER_KEY",
+          "TAP_KEY_FILE",
+        ])
+          delete env[name];
+        const response = JSON.parse(
+          execFileSync(
+            process.env.TASKMARKET_BIN,
+            [
+              "--network",
+              "tempo",
+              "tap",
+              "sign-http",
+              "--url",
+              request.url,
+              "--method",
+              "POST",
+              "--header",
+              "accept:*/*",
+              "--header",
+              "content-type:application/json",
+              "--body-file",
+              path,
+            ],
+            { env, encoding: "utf8" },
+          ),
+        );
+        if (
+          !response.ok ||
+          response.data.keyId !== kid ||
+          response.data.origin !== new URL(request.url).origin
+        )
+          throw Error("Unexpected Taskmarket signer or origin");
+        return { ok: true, request, headers: response.data.headers };
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    }
     if (!process.env.TAP_KEY_FILE)
       throw Error("Set TAP_KEY_FILE locally or supply a signer's attestation JSON.");
     return keyAttestation(
@@ -228,21 +296,28 @@ async function main() {
       explorer: externalLink(tokenId),
     });
   }
-  if (cmd === "claim" || cmd === "claim-request") {
+  if (["claim", "claim-request", "claim-issuer"].includes(cmd)) {
+    const issuer = cmd === "claim-issuer" ? getAddress(args[0]) : null;
     const directory = profile === 2 || profile === 3;
-    const recipient = getAddress(args[profile ? 1 : 0]);
+    const signingProfile = issuer ? 2 : profile || 1;
+    const recipient = getAddress(args[profile || issuer ? 1 : 0]);
     const pools = name === "source" ? net : c;
     const address = directory ? pools.directoryFaucet : pools.faucet;
     if (!address) throw Error("The requested faucet tier is awaiting deployment.");
     const req = claimRequest(
-      "https://genlayer-foundation.github.io/faucets/" + net.chainId + "/" + address.toLowerCase() + "/claims",
+      "https://genlayer-foundation.github.io/faucets/" +
+        net.chainId +
+        "/" +
+        address.toLowerCase() +
+        "/claims",
       recipient,
     );
     if (cmd === "claim-request") return print(req);
-    const kid = directory ? uuid(args[2]) : undefined;
+    const kid = directory || issuer ? uuid(args[2]) : undefined;
     const abi = parseAbi([
       proofStruct,
       directory ? "function claim(uint8,string,address,Proof)" : "function claim(string,address,Proof)",
+      "function claimWithIssuer(address,string,address,Proof)",
       "function registry() view returns (address)",
       "function drip() view returns (uint256)",
       "function claimed(bytes32) view returns (bool)",
@@ -250,19 +325,28 @@ async function main() {
     ]);
     credential();
     const tokenAbi = parseAbi([
-      "function payoutToken() view returns (address)", "function balanceOf(address) view returns (uint256)",
+      "function payoutToken() view returns (address)",
+      "function balanceOf(address) view returns (uint256)",
       "event Transfer(address indexed from,address indexed to,uint256 value)",
     ]);
     const token = net.payoutToken;
-    if (name === "base" && (!token || token === zeroAddress)) throw Error("The Base GEN payout token is missing.");
+    if (name === "base" && (!token || token === zeroAddress))
+      throw Error("The Base GEN payout token is missing.");
     const [registry, amount, balance, asset] = await Promise.all([
-      view(address, abi, "registry"), view(address, abi, "drip"),
+      view(address, abi, "registry"),
+      view(address, abi, "drip"),
       token ? view(token, tokenAbi, "balanceOf", [address]) : client.getBalance({ address }),
       token ? view(address, tokenAbi, "payoutToken") : zeroAddress,
     ]);
     if (getAddress(registry) !== getAddress(net.registry)) throw Error("Faucet uses a different registry.");
-    if (token && getAddress(asset) !== getAddress(token)) throw Error("Faucet uses a different payout token.");
+    if (token && getAddress(asset) !== getAddress(token))
+      throw Error("Faucet uses a different payout token.");
     if (balance < amount) throw Error("The selected faucet needs more test funds.");
+    if (issuer) {
+      const evidence = await (await connect(net)).issuerStatus(issuer, keyId(2, kid));
+      if (!evidence.trusted || !evidence.current)
+        throw Error("No current card check from this trusted issuer");
+    }
     if (directory) {
       const { record } = await connect(net);
       const listing = await record(keyId(profile, kid));
@@ -272,31 +356,47 @@ async function main() {
         throw Error("This directory key has already claimed on this chain.");
     }
     // Prepare the chain state first. Only simulation and submission need the signed proof.
-    const response = await signature(req, kid, args[directory ? 3 : profile ? 2 : 1], profile || 1);
+    const response = await signature(
+      req,
+      kid,
+      args[directory || issuer ? 3 : profile ? 2 : 1],
+      signingProfile,
+      JSON.stringify({ recipient: recipient.toLowerCase() }),
+    );
     const params = claimArgs(req, recipient, response);
-    if (directory && params[0] !== kid) throw Error("Different directory key signed the request.");
+    if ((directory || issuer) && params[0] !== kid)
+      throw Error("Different directory key signed the request.");
     const receipt = await submit({
       address,
       abi,
-      functionName: "claim",
-      args: directory ? [profile, ...params] : params,
+      functionName: issuer ? "claimWithIssuer" : "claim",
+      args: issuer ? [issuer, ...params] : directory ? [profile, ...params] : params,
     });
     const paid = parseEventLogs({ abi, eventName: "Claimed", logs: receipt.logs }).find(
       (log) =>
         getAddress(log.address) === getAddress(address) &&
         log.args.recipient === recipient &&
-        log.args.recordId === keyId(profile || 1, params[0]),
+        log.args.recordId === keyId(signingProfile, params[0]),
     );
     if (!paid) throw Error("Missing matching payout event in " + receipt.transactionHash);
     if (token) {
       const transferred = parseEventLogs({ abi: tokenAbi, eventName: "Transfer", logs: receipt.logs }).some(
-        (log) => getAddress(log.address) === getAddress(token) && log.args.from === getAddress(address)
-          && log.args.to === recipient && log.args.value === paid.args.amount,
+        (log) =>
+          getAddress(log.address) === getAddress(token) &&
+          log.args.from === getAddress(address) &&
+          log.args.to === recipient &&
+          log.args.value === paid.args.amount,
       );
       if (!transferred) throw Error("Missing GEN transfer in " + receipt.transactionHash);
     }
-    return print({ chainId: net.chainId, recipient, asset: "GEN", token: token || null,
-      amountWei: paid.args.amount, transaction: receipt.transactionHash });
+    return print({
+      chainId: net.chainId,
+      recipient,
+      asset: "GEN",
+      token: token || null,
+      amountWei: paid.args.amount,
+      transaction: receipt.transactionHash,
+    });
   }
   throw Error(help);
 }

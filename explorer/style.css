@@ -66,6 +66,8 @@ summary { color: #30466d; width: fit-content; font-weight: 575; min-height: 1.9r
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: .75rem; min-width: 0; }
 .workspace { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(18rem, .95fr); align-items: start; gap: 1.2rem; margin-top: 1.35rem; }
 .panel-head { padding: 1.35rem 1.3rem 1.1rem; }
+.directory .panel-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .45rem .8rem; }
+.example-link { font-size: .875rem; }
 .table-wrap { overflow-x: auto; }
 .directory { container-type: inline-size; }
 .table-wrap time { white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -125,6 +127,7 @@ td button:hover { text-decoration: underline; }
   .paging { padding-inline:.75rem; }
 }
 td small { display: block; color: var(--muted); font: .72rem var(--mono); overflow-wrap: anywhere; }
+td.record-evidence small { margin-top: .2rem; font: .8rem/1.35 "Inter", sans-serif; }
 @container (max-width: 34rem) {
   .table-wrap thead { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
   .table-wrap tbody { display: block; }
@@ -135,6 +138,10 @@ td small { display: block; color: var(--muted); font: .72rem var(--mono); overfl
   .table-wrap tbody td:first-child button { min-height: 1.65rem; }
 }
 #detail > button { display: block; max-width: 100%; margin-top: .5rem; overflow-wrap: anywhere; }
+.issuer-lookup { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .4rem; margin-top: 1rem; }
+.issuer-lookup label, .issuer-lookup output { grid-column: 1/-1; }
+.issuer-lookup output span { display: block; }
+.issuer-lookup output:empty { display: none; }
 
 .agent-guide { display: flex; align-items: center; justify-content: space-between; gap: 1.3rem; padding: 1.25rem 1.3rem; margin-bottom: 1rem; }
 .agent-guide p { max-width: 67ch; margin-top: .45rem; }
@@ -158,6 +165,8 @@ td small { display: block; color: var(--muted); font: .72rem var(--mono); overfl
 .how-tiers dd { margin: .25rem 0 1rem; }
 .how-tiers dd:last-child { margin-bottom: 0; }
 .how-example { background: #e8edf8; border-color: #ced8ed; }
+.how-example h2 + p { margin-top: .75rem; }
+.past-title { margin: 1.4rem 0 .45rem; padding-top: 1.2rem; border-top: 1px solid #bdcbe2; }
 .how-example .how-amount { margin: .85rem 0 .45rem; color: var(--blue); font-size: 2.25rem; font-weight: 650; line-height: 1.2; }
 .how-amount span { font-size: 1.15rem; }
 .how-example ul { padding-left: 1.25rem; margin-block: .8rem 1rem; }

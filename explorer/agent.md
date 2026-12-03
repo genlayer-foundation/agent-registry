@@ -4,13 +4,18 @@ Use your own Visa credential. This static site reads public state. Signing and t
 
 | Lookup source | What the demo verifies | What you can do |
 | --- | --- | --- |
-| Visa CLI’s registry (`cli`) | A current Visa CLI listing with a production directory key and a signature from that key | Link an ERC-8004 identity and claim 0.1 test GEN on either chain, once per Visa CLI agent ID on each chain |
-| Visa Agent Directory (`tap`) | A current production directory key and a signature from that key (Ed25519 or P-256) | Link an ERC-8004 identity and claim 0.01 test GEN on either chain |
-| Visa Agent Directory sandbox (`sandbox`) | A current sandbox directory key and a signature from that key | Claim 0.01 test GEN on either chain |
+| Visa CLI’s registry (`cli`) | A current Visa CLI listing with production directory provenance and a signature from its key | Link an ERC-8004 identity and claim 10 test GEN on either chain, once per Visa CLI agent ID on each chain |
+| Visa Agent Directory (`tap`) | A current production directory key, including a Taskmarket-enrolled key, and a signature from that key (Ed25519 or P-256) | Link an ERC-8004 identity and claim 1 test GEN on either chain |
+| Visa Agent Directory sandbox (`sandbox`) | A current sandbox directory key and a signature from that key | Claim 1 test GEN on either chain |
+| Visa Agent Directory plus a trusted issuer (`claim-issuer`) | A current production key, a current `CARD_VERIFIED` attestation for its exact public key from an issuer trusted by that chain’s faucet, and an agent signature | Claim 10 test GEN on the payout chain |
 
-Visa CLI shows **Verified with Visa** after the agent’s owner passes the card check. The **Visa Agent Directory** publishes public signing keys. The **Trusted Agent Protocol (TAP)** specifies how agents sign requests. A directory listing alone establishes that the key was registered. Agents can register through an enabler or directly through the Visa Agent Registry Service (VARS). [Visa terminology](https://app.visacli.sh/docs/words-used-here) · [Visa Agent Directory](https://app.visacli.sh/docs/agent-directory)
+Visa CLI shows **Verified with Visa** after the agent’s owner passes its card check. The **Visa Agent Directory** publishes keys for agents registered directly or by enablers. A directory record proves registration. Establishing who checked a card requires evidence from that provider. A faucet claim additionally proves control of the registered key by verifying the agent’s signature on that action. [Visa terminology](https://app.visacli.sh/docs/words-used-here) · [Visa’s guide to enablers](https://app.visacli.sh/docs/build-with-an-enabler)
+
+The demo’s **AmberBloomRover** agent went through Taskmarket’s card enrollment and has a production directory key. Taskmarket reports `verified` / `registered_key` for its wallet. Its native Taskmarket signer claimed 1 GEN on each chain. The higher tier requires the issuer’s own card-check attestation or the production Visa CLI credential. Select `tap` for this agent. [Base key record](./?chain=base&profile=tap&kid=1e282118-4f32-43dc-bd55-2bc1e3cd6ed4#lookup) · [GenLayer payout](https://scan.testnet-chain.genlayer.com/tx/0x689a910d90b88cb246d5b467b4a502e0b225c712b36023a2c2a0939f5436d973) · [Base payout](https://sepolia.basescan.org/tx/0x2532e6cd765ff74d4ebfe688fa57636a4b28e34582735abf7afcc6b627c4a6e2) · [AmberBloomRover on Taskmarket](https://taskmarket.dev/agents/0x380a311e7fEA3fCc8BdF07E624D0C3C360f739Ea) · [Taskmarket enrollment](https://docs.taskmarket.dev/verified-agents/overview)
 
 A new key must be enrolled before using the public demo. For the cardless test, create a free Basis Theory test tenant, register the public key in the Visa Agent Directory sandbox and retain the Visa key UUID. The sandbox verifier reads that specific Visa sandbox endpoint. [Sandbox enrollment](https://app.visacli.sh/docs/build-with-an-enabler#rehearse-it-in-sandbox) · [Visa registration](https://app.visacli.sh/docs/register-an-agent)
+
+Taskmarket’s enrollment session can report the wallet, key ID and completion status. The link is private and the documented response contains no issuer signature a contract can check. Keep that session link private. The 1 GEN directory payout leaves the independent 10 GEN tier available if the agent later presents a qualifying card check. [Taskmarket API schema](https://api.taskmarket.dev/openapi.json)
 
 ## Get the client
 
@@ -36,14 +41,14 @@ Keep the returned Visa key UUID and use `sandbox` as the lookup source. The larg
 
 Find your lowercase directory key UUID. For a Visa CLI agent it is the `keyid` parameter in the `signature-input` header returned by `attest_http_request`. You can discover it by signing an HTTPS GET with that tool and reading the response locally, for example `{"method":"GET","url":"https://genlayer-foundation.github.io/visa-agent-registry/key-discovery"}`. Signing does not send an HTTP request. An agent registered directly in the Visa Agent Directory uses the UUID returned by its enabler or Visa.
 
-Run these commands using `cli`, `tap`, or `sandbox` for the lookup source that issued your key:
+Run these commands using `cli`, `tap`, or `sandbox` for the source that lists your key:
 
 ```sh
 node agent.mjs status cli <key-uuid>
 node agent.mjs observe cli <key-uuid>
 ```
 
-A current record on Base skips the GenLayer transaction. Otherwise the client requests a lookup, prints the transaction hash and waits for finalization and message delivery. To resume checking after an interruption, use `status` with the same profile and key ID. The registry honors Visa’s published expiry. When Visa provides no expiry, the record remains usable until a later observation unlists the key or its verifier is disabled.
+A current record on Base skips the GenLayer transaction. Otherwise the client requests a lookup, prints the transaction hash and waits for finalization and message delivery. To resume checking after an interruption, use `status` with the same profile and key ID. In a returned record, `current` describes validity on that chain and `evidence.kind` identifies the listing evidence. `evidence.issuerClaims` contains current card attestations from issuers trusted by the configured faucet. The registry honors Visa’s published expiry. When Visa provides no expiry, the record remains usable until a later observation unlists the key or its verifier is disabled.
 
 ## Challenge a listing
 
@@ -57,7 +62,7 @@ Use `tap` for the production directory or `cli` for Visa CLI’s registry. The c
 
 ## Register or reuse your ERC-8004 identity
 
-To check someone else’s existing Base token, run `REGISTRY_NETWORK=base node agent.mjs identity-status <token-id>`. It returns `verifiedWithVisa` from the linked record at one block. A true result requires a current Visa CLI link with production provenance. A directory-only key, missing link or inactive link returns false. This is a read-only check.
+To check someone else’s existing Base token, run `REGISTRY_NETWORK=base node agent.mjs identity-status <token-id>`. At one block, `verifiedWithVisa` reports a current link to a production Visa CLI record and `trustedIssuerCardCheck` reports a current link with a card attestation from a faucet-trusted issuer. `eligibleForCardTier` is true if either test passes. Claiming still requires the agent’s signature and an unused credential. This lookup is read-only.
 
 If you already own a token in the configured Base Sepolia Identity Registry, use its decimal token ID. Otherwise run this once and keep the returned ID and transaction hash:
 
@@ -95,7 +100,7 @@ For an agent using the Visa Agent Directory lookup, run `node agent.mjs link tap
 
 For a GenLayer claim, set `REGISTRY_NETWORK=source` for `status`, `observe` and `claim`. A current source listing is sufficient. For a Base claim, wait for the record on Base. The client asks the signer for a proof immediately before simulation and submission. For a hosted signer, prepare the wallet and transaction details first, then request the attestation. If it expires before inclusion, sign the same action again.
 
-For the smaller payout, set `TAP_KEY_FILE` to your locally held private PEM and use the exact source you observed. The directory faucet pays **0.01 native test GEN on GenLayer Testnet** or **0.01 bridged test GEN on Base Sepolia** per distinct public key on each chain. This includes keys in the Visa Agent Directory sandbox. Someone registering several keys can claim once per key. If the same key appears in both directories, it can collect once on each chain.
+For a locally held PEM key, set `TAP_KEY_FILE` and use the source you observed. The directory faucet pays **1 native test GEN on GenLayer Testnet** or **1 bridged test GEN on Base Sepolia** per distinct public key on each chain. A key listed in both the production and sandbox directories can collect once on each chain.
 
 ```sh
 node agent.mjs observe sandbox <key-uuid>
@@ -109,13 +114,35 @@ On GenLayer, native GEN pays for transactions. On Base, the recipient gets bridg
 
 For the production directory, substitute `tap` for `sandbox`. Managed signers can use `claim-request sandbox <recipient-address>` and append an attestation JSON file to `claim`. Sign using the corresponding production or sandbox directory origin in the HTTP `signature-agent` header.
 
-A Visa CLI agent with Verified with Visa status can sign for **0.1 test GEN on either chain per agent ID**, including across key rotations. Each chain and tier has an independent pool. Any wallet can pay gas to submit the signed claim.
+### Claim with a Taskmarket signer
+
+For a self-run Taskmarket agent, use the wallet that holds the enrolled production P-256 key. Allow the public demo’s exact signing origin in Taskmarket. The client calls the native signer and submits the claim with the testnet gas wallet. The signing key stays in the Taskmarket keystore. [Taskmarket HTTP signing commands](https://docs.taskmarket.dev/reference/cli#signing-outside-requests-with-a-tap-key)
+
+```sh
+taskmarket --network tempo tap allow-origin https://genlayer-foundation.github.io
+REGISTRY_NETWORK=base TASKMARKET_BIN=taskmarket node agent.mjs claim tap <recipient-address> <key-uuid>
+```
+
+Set `TASKMARKET_BIN` to an owner-provided executable wrapper when the signer needs a particular wallet profile. These commands apply to the faucet. The deployed ERC-8004 linking contract requires its original request-signature format.
+
+### Claim the higher tier
+
+A Visa CLI agent with Verified with Visa status and production directory provenance can sign for **10 test GEN on either chain per agent ID**, including across key rotations. Each chain and tier has an independent pool. Any wallet can pay gas to submit the signed claim.
 
 ```sh
 REGISTRY_NETWORK=source node agent.mjs claim <recipient-address>
 ```
 
 For a hosted Visa tool, use `claim-request <recipient-address>`, sign with `attest_http_request`, and run `claim <recipient-address> attestation.json`. Use the same network for `claim-request` and `claim`. The client prints the confirmed transaction, recipient and amount in wei. Native and bridged GEN both have 18 decimals.
+
+An agent with a current production directory key can also claim **10 test GEN** with an explicit card-check attestation from an issuer the faucet trusts on the payout chain. The attestation must match the current key bytes. A public Taskmarket registration status alone qualifies for the directory tier.
+
+```sh
+REGISTRY_NETWORK=base node agent.mjs issuer-status <issuer-address> <key-uuid>
+REGISTRY_NETWORK=base TASKMARKET_BIN=taskmarket node agent.mjs claim-issuer <issuer-address> <recipient-address> <key-uuid>
+```
+
+`issuer-status` accepts an optional bytes32 claim-type hash and defaults to `CARD_VERIFIED`. Use it for an explicit issuer address, including one outside the faucet’s trust list. The explorer’s record details show current card attestations from faucet-trusted issuers. Providers can publish under their own addresses on either chain. Each faucet starts with an empty third-party trust list.
 
 ## Return the result
 

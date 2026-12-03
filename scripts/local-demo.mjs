@@ -1,17 +1,26 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { createHash, createPublicKey, generateKeyPairSync } from "node:crypto";
+import { createHash, createPublicKey, generateKeyPairSync, sign } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { createWalletClient, defineChain, http, pad, parseEther, parseEventLogs, zeroAddress } from "viem";
+import {
+  createWalletClient,
+  defineChain,
+  http,
+  keccak256,
+  pad,
+  parseEther,
+  parseEventLogs,
+  zeroAddress,
+} from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { keyAttestation } from "../examples/tap-sign.mjs";
 import { claimArgs, claimRequest, identityRequest, visaProof } from "../examples/faucet/proof.mjs";
-import { clientFor, connect, identityAbi, keyId } from "../explorer/registry.js";
+import { cardVerifiedType, clientFor, connect, identityAbi, keyId } from "../explorer/registry.js";
 import { finalizedLookup, reflectsLookup } from "../examples/observe.mjs";
 
 const children = [];
@@ -22,14 +31,15 @@ process.on("exit", stop);
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => process.exit(0));
 const tmp = await mkdtemp(resolve(tmpdir(), "visa-agent-demo-"));
 const artifact = async (file, name) => JSON.parse(await readFile("out/" + file + ".sol/" + name + ".json"));
-const [mail, source, mirror, faucet, identities, links, directoryFaucet] = await Promise.all([
+const [mail, source, mirror, faucet, identities, links, directoryFaucet, issuerClaims] = await Promise.all([
   artifact("AgentRegistry.t", "MailboxFixture"),
   artifact("AgentRegistry", "GenLayerAgentRegistry"),
   artifact("AgentRegistry", "RemoteAgentRegistryWithISM"),
-  artifact("VisaAgentFaucet", "VisaAgentFaucet"),
+  artifact("VisaCardFaucet", "VisaCardFaucet"),
   artifact("IdentityFixture", "IdentityFixture"),
   artifact("VisaIdentityLinks", "VisaIdentityLinks"),
   artifact("VisaDirectoryFaucet", "VisaDirectoryFaucet"),
+  artifact("VisaIssuerClaims", "VisaIssuerClaims"),
 ]);
 const forkBase = process.argv.includes("--base-fork");
 const testnet = JSON.parse(await readFile(new URL("../deployments/testnet.json", import.meta.url)));
@@ -111,10 +121,12 @@ try {
   await g.send(g.c.registry, source, "setVerifier", [ghost, true]);
   await b.send(b.c.registry, mirror, "setVerifier", [ghost, true]);
   await g.send(g.c.registry, source, "setMirror", [84532, b.c.registry]);
-  const drip = parseEther("0.1");
+  const drip = parseEther("10");
   const gen = await artifact("GenTokenFixture", "GenTokenFixture");
-  b.c.payoutToken = await b.deploy(gen, [parseEther("100")]);
-  const f = await b.deploy(faucet, [b.c.registry, drip, zeroAddress, b.c.payoutToken]);
+  b.c.payoutToken = await b.deploy(gen, [parseEther("110")]);
+  for (const n of [g, b]) n.c.issuerClaims = await n.deploy(issuerClaims, [n.c.registry]);
+  const f = await b.deploy(faucet, [b.c.registry, drip, zeroAddress, b.c.payoutToken, b.c.issuerClaims]);
+  b.c.cardFaucet = f;
   const small = drip / 10n;
   const directoryPool = await b.deploy(directoryFaucet, [b.c.registry, small, zeroAddress, b.c.payoutToken]);
   await b.send(b.c.payoutToken, gen, "transfer", [f, 10n * drip]);
@@ -122,7 +134,12 @@ try {
   const genBalance = (who, blockNumber) => b.reader.readContract({
     address: b.c.payoutToken, abi: gen.abi, functionName: "balanceOf", args: [who], blockNumber,
   });
-  g.c.faucet = await g.deploy(faucet, [g.c.registry, drip, zeroAddress, zeroAddress], 10n * drip);
+  g.c.faucet = await g.deploy(
+    faucet,
+    [g.c.registry, drip, zeroAddress, zeroAddress, g.c.issuerClaims],
+    10n * drip,
+  );
+  g.c.cardFaucet = g.c.faucet;
   g.c.directoryFaucet = await g.deploy(directoryFaucet, [g.c.registry, small, zeroAddress, zeroAddress], 10n * small);
   const kid = "11111111-2222-4333-8444-555555555555";
   const { publicKey, privateKey } = generateKeyPairSync("ed25519");
@@ -306,6 +323,20 @@ try {
     profile,
     ...claimArgs(dirReq, owner, keyAttestation(dirReq, tapKid, tap.privateKey, sandbox)),
   ];
+  // Match Taskmarket sign-http's signature label, covered fields and 16-byte base64url nonce.
+  const standard = keyAttestation(dirReq, tapKid, tap.privateKey);
+  const nonce = Buffer.alloc(16, 0xfb).toString("base64url");
+  const input = standard.headers["signature-input"].slice("sig2=".length).replace(/nonce="[^"]+"/, 'nonce="' + nonce + '"');
+  const audience = new URL(dirReq.url);
+  const message = [
+    '"@method": POST', '"@scheme": https', '"@authority": ' + audience.host, '"@path": ' + audience.pathname,
+    '"@query": ?', '"content-digest": ' + standard.headers["content-digest"], '"accept": */*',
+    '"content-type": application/json', '"signature-agent": "https://agenticdirectory.visa.com"', '"@signature-params": ' + input,
+  ].join("\n");
+  const raw = sign("sha256", Buffer.from(message), {key:tap.privateKey, dsaEncoding:"ieee-p1363"});
+  const shortAttestation = {ok:true, request:dirReq, headers:{"Signature-Input":"sig1="+input, Signature:"sig1=:"+raw.toString("base64")+":"}};
+  const shortArgs = claimArgs(dirReq, owner, shortAttestation);
+  await b.reader.simulateContract({address:directoryPool,abi:directoryFaucet.abi,functionName:"claim",args:[2,...shortArgs]});
   const sendSmall = (args) => b.send(directoryPool, directoryFaucet, "claim", args, otherOwner);
   const beforeChallenge = await Promise.all([g, b].map(n => n.reader.request({ method: "evm_snapshot" })));
   const unlisted = await observe(tapKid, { agent: { agentType: "known" }, key: { id: tapKid, status: "revoked" } }, 84532, 3);
@@ -346,7 +377,7 @@ try {
   console.log(
     "Linked a distinct P-256 TAP key to ERC-8004 ID",
     String(tapId),
-    "and checked both faucet amounts, cross-environment replay and the CLI-only larger payout.",
+    "and checked both faucet amounts, cross-environment replay and the Visa CLI claim entry point.",
   );
 
   const authority = await b.call(f, faucet, "AUTHORITY");
@@ -374,7 +405,7 @@ try {
   );
   await assert.rejects(simulate(args), /already claimed/);
   console.log(
-    "Faucet contract verified Ed25519 and transferred 0.1 GEN from an unrelated relayer's transaction.",
+    "Faucet contract verified Ed25519 and transferred 10 GEN from an unrelated relayer's transaction.",
     "Gas used:",
     String(paid.gasUsed),
     "Transaction:",
@@ -434,14 +465,40 @@ try {
     const payoutResult = invoke("claim", recipient, signed);
     assert.equal(payoutResult.recipient.toLowerCase(), recipient.toLowerCase());
     assert.equal(payoutResult.amountWei, String(drip));
+    const issuer = b.accounts[7];
+    const productionKey = keyId(2, tapKid);
+    const subject = keccak256("0x01");
+    await b.send(
+      b.c.issuerClaims,
+      issuerClaims,
+      "attest",
+      [
+        productionKey,
+        keccak256(tapRecord.observation.publicKey),
+        cardVerifiedType,
+        subject,
+        (await b.reader.getBlock()).timestamp + 3600n,
+      ],
+      issuer,
+    );
+    assert.equal(invoke("issuer-status", issuer, tapKid).trusted, false);
+    await b.send(f, faucet, "setTrustedIssuer", [issuer, true]);
+    const issuerIdentity = invoke("identity-status", id);
+    assert.equal(issuerIdentity.verifiedWithVisa, false);
+    assert.equal(issuerIdentity.trustedIssuerCardCheck, true);
+    assert.equal(issuerIdentity.eligibleForCardTier, true);
+    const issuerPayout = invoke("claim-issuer", issuer, recipient, tapKid);
+    assert.equal(issuerPayout.amountWei, String(drip));
+    await b.send(b.c.issuerClaims, issuerClaims, "revoke", [productionKey, cardVerifiedType], issuer);
+    assert.equal(invoke("identity-status", id).eligibleForCardTier, false);
     const sandboxPayout = invoke("claim", "sandbox", recipient, tapKid);
     assert.equal(sandboxPayout.amountWei, String(small));
     const nativePayout = invokeOn("source", "claim", "sandbox", recipient, tapKid);
-    assert.equal(nativePayout.amountWei, String(parseEther("0.01")));
+    assert.equal(nativePayout.amountWei, String(parseEther("1")));
     assert.equal(nativePayout.chainId, 4221);
     const nativeRequest = invokeOn("source", "claim-request", recipient);
     await writeFile(signed, JSON.stringify(keyAttestation(nativeRequest, kid, privateKey)));
-    assert.equal(invokeOn("source", "claim", recipient, signed).amountWei, String(parseEther("0.1")));
+    assert.equal(invokeOn("source", "claim", recipient, signed).amountWei, String(parseEther("10")));
     console.log(
       "The downloadable client registered, linked a production identity, and confirmed both faucet tiers on both chains.",
     );

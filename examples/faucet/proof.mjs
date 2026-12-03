@@ -6,7 +6,7 @@ import { bytesToHex, getAddress, zeroAddress } from "viem";
 const covered =
   '("@method" "@scheme" "@authority" "@path" "@query" "content-digest" "accept" "content-type" "signature-agent")';
 const params =
-  /^;created=(\d{1,12});expires=(\d{1,12});keyid="([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})";alg="(ed25519|Ed25519|ecdsa-p256-sha256)";nonce="([A-Za-z0-9+/]{43}=)";tag="agent-browser-auth"$/;
+  /^;created=(\d{1,12});expires=(\d{1,12});keyid="([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})";alg="(ed25519|Ed25519|ecdsa-p256-sha256)";nonce="([A-Za-z0-9+/]{43}=|[A-Za-z0-9_-]{22})";tag="agent-browser-auth"$/;
 export function claimRequest(url, recipient) {
   const to = getAddress(recipient).toLowerCase();
   if (to === zeroAddress) throw Error("Provide a nonzero recipient");
@@ -60,19 +60,32 @@ export function visaProof(request, attestation) {
     attestation.request.body_sha256 !== request.body_sha256
   )
     throw Error("Visa CLI did not attest the requested action");
-  const input = attestation.headers["signature-input"];
-  const prefix = "sig2=" + covered;
-  const fields = input?.startsWith(prefix) && params.exec(input.slice(prefix.length));
-  const signature = /^sig2=:([A-Za-z0-9+/]{86}==):$/.exec(attestation.headers.signature);
-  if (!fields || !signature) throw Error("Expected a signed production Visa CLI directory UUID");
+  const headers = Object.fromEntries(
+    Object.entries(attestation.headers).map(([name, value]) => [name.toLowerCase(), value]),
+  );
+  const input = headers["signature-input"] || "";
+  const label = input.split("=", 1)[0];
+  const prefix = label + "=" + covered;
+  const fields =
+    /^(sig1|sig2)$/.test(label) && input.startsWith(prefix) && params.exec(input.slice(prefix.length));
+  const signature = /^(sig1|sig2)=:([A-Za-z0-9+/]{86}==):$/.exec(headers.signature);
+  if (!fields || !signature || signature[1] !== label)
+    throw Error("Unexpected TAP signature profile or key ID");
   const [, created, expires, kid, algorithm, nonce] = fields;
-  const raw = Buffer.from(signature[1], "base64");
+  const short = nonce.length === 22;
+  const encoding = short ? "base64url" : "base64";
+  const decoded = Buffer.from(nonce, encoding);
+  if ((short && algorithm !== "ecdsa-p256-sha256") || decoded.toString(encoding) !== nonce)
+    throw Error("Unsupported TAP nonce");
+  const word = Buffer.alloc(32);
+  decoded.copy(word);
+  const raw = Buffer.from(signature[2], "base64");
   return [
     kid,
     {
       created: BigInt(created),
       expires: BigInt(expires),
-      nonce: bytesToHex(Buffer.from(nonce, "base64")),
+      nonce: bytesToHex(word),
       capitalizedAlgorithm: algorithm === "Ed25519",
       r: bytesToHex(raw.subarray(0, 32)),
       s: bytesToHex(raw.subarray(32)),

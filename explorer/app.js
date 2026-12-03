@@ -1,5 +1,5 @@
-import { isAddress, zeroAddress } from "viem";
-import { connect, keyId, pageSize, parseTokenId, profileName, verifiedWithVisa } from "./registry.js";
+import { formatEther, isAddress, parseAbi, zeroAddress } from "viem";
+import { clientFor, connect, keyId, pageSize, parseTokenId, verifiedWithVisa } from "./registry.js";
 
 const el = (id) => document.getElementById(id);
 const set = (id, value) => {
@@ -7,6 +7,17 @@ const set = (id, value) => {
 };
 const stamp = (n) => new Date(Number(n) * 1000).toISOString().replace("T", " ").replace(".000Z", " UTC");
 const node = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
+// Taskmarket's documented demo attribution applies only to this exact public key.
+const taskmarketExample = {
+  kid: "1e282118-4f32-43dc-bd55-2bc1e3cd6ed4",
+  key: "0x88440a074dc05ab9d59b2edc3c155b4534b24a5fa25aca37dd5f37fd5dc03c860932bdf432e8d79fdfebb82b8059573be54f2a11c19a435a4f4a83af54990b93",
+  profileUrl: "https://taskmarket.dev/agents/0x380a311e7fEA3fCc8BdF07E624D0C3C360f739Ea",
+  baseReceipt: "https://sepolia.basescan.org/tx/0x2532e6cd765ff74d4ebfe688fa57636a4b28e34582735abf7afcc6b627c4a6e2",
+  sourceReceipt: "https://scan.testnet-chain.genlayer.com/tx/0x689a910d90b88cb246d5b467b4a502e0b225c712b36023a2c2a0939f5436d973",
+};
+function isTaskmarketExample(o) {
+  return o.profile === 2 && o.directory === 1 && o.kid === taskmarketExample.kid && o.publicKey === taskmarketExample.key;
+}
 const config = await fetch("./deployments.json")
   .then((r) => {
     if (!r.ok) throw Error("Deployment settings could not be loaded.");
@@ -26,7 +37,7 @@ const chainConfig = () => {
   const c = chain(),
     registry = localStorage.getItem(storageKey()) || c.registry;
   const matches = registry?.toLowerCase() === c.registry?.toLowerCase();
-  return { ...c, registry, identityLinks: matches ? c.identityLinks : null };
+  return { ...c, registry, ...(matches ? {} : { identityLinks: null, issuerClaims: null, cardFaucet: null }) };
 };
 for (const option of el("chain").options) option.textContent = config[option.value].name;
 
@@ -38,7 +49,7 @@ el("copy-prompt").onclick = async () => {
   const prompt =
     "Follow " +
     guide.href +
-    " to look up your signing key on GenLayer Testnet. Use the lookup source that issued it: Visa CLI, the Visa Agent Directory, or its sandbox. Sign a faucet claim for your test wallet. Use native test GEN on GenLayer unless another payout network was requested. If your key is listed in production, link your existing ERC-8004 identity or register one if needed. Return the public record and transaction links. Use testnet funds only.";
+    " to look up your signing key on GenLayer Testnet. Use the listing source for your key: Visa CLI, the Visa Agent Directory (including Taskmarket), or the sandbox. Check the listing and any issuer evidence, then sign a faucet claim for your test wallet. Use native test GEN on GenLayer unless another payout network was requested. If your key and signer support identity linking, link your existing Base Sepolia ERC-8004 identity or register one if needed. Return the public record and transaction links. Use testnet funds only.";
   try {
     await navigator.clipboard.writeText(prompt);
     set("copy-status", "Copied");
@@ -48,9 +59,13 @@ el("copy-prompt").onclick = async () => {
 };
 
 function showIdentity(dl, link, record) {
+  const cliCard = verifiedWithVisa(link, record);
+  const issuerCard = Boolean(link.current && record?.evidence.issuerClaims.length);
   dl.append(node("dt", "ERC-8004 token ID"), node("dd", String(link.tokenId)));
   dl.append(node("dt", "Visa identity link"), node("dd", link.current ? "Current" : "Inactive"));
-  dl.append(node("dt", "Verified with Visa"), node("dd", verifiedWithVisa(link, record) ? "Yes · Visa CLI" : "No current card-verified link"));
+  dl.append(node("dt", "Verified with Visa CLI"), node("dd", cliCard ? "Yes" : "No"));
+  dl.append(node("dt", "Card-tier evidence for this identity"), node("dd",
+    cliCard ? "Production Visa CLI listing" : issuerCard ? "Trusted issuer card check" : "None current"));
   dl.append(node("dt", "Owner at linking"), node("dd", link.owner));
   dl.append(node("dt", "ERC-8004 registry"), node("dd", chain().identityRegistry));
   if (chain().chainId === 84532 && chain().scan) {
@@ -60,6 +75,51 @@ function showIdentity(dl, link, record) {
     value.append(a);
     dl.append(node("dt", "ERC-8004 explorer"), value);
   }
+}
+
+function issuerLookup(session, record, ticket) {
+  const form = document.createElement("form");
+  form.className = "issuer-lookup";
+  const input = document.createElement("input");
+  input.id = "issuer-address";
+  input.placeholder = "0x…";
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  const label = node("label", "Check a card attestation by issuer address");
+  label.htmlFor = input.id;
+  const button = node("button", "Check issuer");
+  button.type = "submit";
+  button.className = "secondary";
+  const output = document.createElement("output");
+  let request = 0;
+  input.oninput = () => { ++request; output.replaceChildren(); };
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const serial = ++request;
+    const issuer = input.value.trim();
+    if (!isAddress(issuer) || issuer.toLowerCase() === zeroAddress) {
+      output.textContent = "Enter a valid nonzero issuer address.";
+      return;
+    }
+    output.textContent = "Reading this issuer’s attestation…";
+    try {
+      const claim = await session.issuerStatus(issuer, record.id);
+      if (ticket !== detailVersion || serial !== request) return;
+      const expiresAt = BigInt(claim.expiresAt);
+      const lines = [
+        claim.current ? "Current card attestation" : expiresAt ? "Inactive card attestation" : "No card attestation recorded",
+        claim.trusted ? "Faucet trusts this issuer." : "Issuer is outside the faucet’s trust list.",
+      ];
+      if (expiresAt) {
+        lines.push("Subject · " + claim.subject, "Expiry · " + (expiresAt < 8640000000000n ? stamp(expiresAt) : String(expiresAt)));
+      }
+      output.replaceChildren(...lines.map((text) => node("span", text)));
+    } catch (error) {
+      if (ticket === detailVersion && serial === request) output.textContent = error.shortMessage || error.message;
+    }
+  };
+  form.append(label, input, button, output);
+  return form;
 }
 
 async function showRecord(record, session, ticket, knownLink) {
@@ -73,22 +133,55 @@ async function showRecord(record, session, ticket, knownLink) {
   for (const [label, value] of [
     ["Status", record.status],
     ["Key ID", o.kid],
-    ["Lookup source", profileName(o.profile)],
+    ["Listing evidence", record.evidence.label],
+    ["Listing authority", record.evidence.authority],
+    ["Faucet evidence", record.evidence.faucetTiers.map((tier) =>
+      tier === "card" ? "Card check" : "Directory listing").join(" and ") || "No current qualifying evidence"],
     ...(o.agentId ? [["Visa CLI agent ID", o.agentId]] : []),
     ["Directory environment", ["Unspecified", "Production", "Sandbox"][o.directory]],
     ["Key type", ["Unlisted", "Ed25519", "P-256"][o.keyType]],
-    ["Public key", o.keyType ? o.publicKey : "—"],
+    ["Agent signing key", o.keyType ? o.publicKey : "—"],
     ["Observed", stamp(o.observedAt)],
     ["Published expiry", o.expiresAt ? stamp(o.expiresAt) : "Unspecified"],
     ...(record.maxAge ? [["Validity limit", stamp(record.validUntil)]] : []),
-    ["Verifier", record.verifier],
+    ["GenLayer verifier", record.verifier],
     ["Revision", String(record.revision)],
     ["Record ID", record.id],
   ])
     dl.append(node("dt", label), node("dd", value));
+  if (isTaskmarketExample(o)) {
+    const example = node("a", "AmberBloomRover on Taskmarket");
+    example.href = taskmarketExample.profileUrl;
+    const provider = document.createElement("dd");
+    provider.append(example, " · documented card enrollment for this demo key");
+    dl.append(node("dt", "Onboarding provider"), provider);
+    const baseReceipt = node("a", "1 bridged GEN on Base Sepolia");
+    baseReceipt.href = taskmarketExample.baseReceipt;
+    const sourceReceipt = node("a", "1 native GEN on GenLayer");
+    sourceReceipt.href = taskmarketExample.sourceReceipt;
+    const payout = document.createElement("dd");
+    payout.append(sourceReceipt, " · ", baseReceipt);
+    dl.append(node("dt", "Example payouts"), payout);
+  } else if (o.keyType) {
+    const onboarding = o.profile === 1 ? "Visa CLI" : "Unspecified by the directory";
+    dl.append(node("dt", "Onboarding provider"), node("dd", onboarding));
+  }
+  if (o.profile === 2 && o.directory === 1 && o.keyType) {
+    const claims = record.evidence.issuerClaims;
+    if (!claims.length) dl.append(node("dt", "Trusted card attestation"), node("dd",
+      chainConfig().cardFaucet && chainConfig().issuerClaims ? "None current on this chain" : "No issuer registry configured"));
+    for (const claim of claims) {
+      dl.append(node("dt", "Card-check issuer"), node("dd", claim.issuer));
+      dl.append(node("dt", "Attestation subject"), node("dd", claim.subject));
+      const expiry = BigInt(claim.expiresAt);
+      dl.append(node("dt", "Attestation expiry"), node("dd", expiry > 0n && expiry < 8640000000000n ? stamp(expiry) : String(expiry)));
+    }
+  }
   const challengeGuide = node("a", "How to challenge this listing");
   challengeGuide.href = "./how-it-works.html#challenges";
   box.replaceChildren(dl, challengeGuide);
+  if (o.profile === 2 && chainConfig().cardFaucet && chainConfig().issuerClaims)
+    box.append(issuerLookup(session, record, ticket));
   if (!chainConfig().identityLinks) return;
   try {
     const link = knownLink ?? (await session.identityForRecord(record));
@@ -168,9 +261,13 @@ async function refresh() {
         time.append(node("small", iso.slice(11, 19)));
         expiry.replaceChildren(time);
       }
+      const evidence = node("td", record.evidence.label);
+      evidence.className = "record-evidence";
+      if (isTaskmarketExample(record.observation)) evidence.append(node("small", "Taskmarket example"));
+      if (record.evidence.issuerClaims.length) evidence.append(node("small", "Trusted card attestation"));
       row.append(
         cell,
-        node("td", profileName(record.observation.profile)),
+        evidence,
         node("td", record.status),
         expiry,
         node("td", String(record.revision)),
@@ -291,25 +388,37 @@ el("reset-address").onclick = () => {
   page = 0;
   refresh();
 };
-function showFaucet() {
+const dripAbi = parseAbi(["function drip() view returns (uint256)"]);
+let faucetVersion = 0;
+async function showFaucet() {
+  const ticket = ++faucetVersion;
   const name = el("payout-network").value;
   const source = name === "source";
   const pools = source ? config.source : config;
-  set("directory-rate", "Visa Agent Directory · " + (source ? "0.01 test GEN" : "0.01 bridged test GEN"));
-  set("verified-rate", "Verified with Visa · " + (source ? "0.1 test GEN" : "0.1 bridged test GEN"));
+  const rates = [
+    { id: "directory-rate", label: "Visa Agent Directory", address: pools.directoryFaucet },
+    { id: "verified-rate", label: "Card-checked agent", address: pools.faucet },
+  ];
+  for (const { id, label } of rates) set(id, label);
   set("faucet-address", pools.faucet || "Awaiting deployment");
   set("directory-faucet-address", pools.directoryFaucet || "Awaiting deployment");
   set("faucet-status", pools.faucet ? (source ? "Test GEN pays for GenLayer transactions." : "The recipient gets bridged GEN. The submitting wallet pays Base gas in test ETH.") : "Awaiting deployment");
-  const example = config.sandboxExample;
-  const claim = example?.transactions?.[name];
-  el("faucet-example").hidden = !claim;
-  if (claim) {
-    const agent = new URL(location.pathname, location.origin);
-    agent.search = new URLSearchParams({ chain: name, profile: "sandbox", kid: example.kid });
-    agent.hash = "directory";
-    el("example-agent").href = agent.href;
-    el("example-claim").href = config[name].scan + "/tx/" + claim;
-  }
+  const agentLink = new URL(location.pathname, location.origin);
+  agentLink.search = new URLSearchParams({ chain: name, profile: "tap", kid: taskmarketExample.kid });
+  agentLink.hash = "lookup";
+  el("faucet-example").hidden = !config[name].scan;
+  el("example-agent").href = agentLink.href;
+  el("example-claim").href = source ? taskmarketExample.sourceReceipt : taskmarketExample.baseReceipt;
+  const client = clientFor(config[name]);
+  await Promise.all(rates.filter(({ address }) => address).map(async ({ id, label, address }) => {
+    try {
+      const amount = await client.readContract({ address, abi: dripAbi, functionName: "drip" });
+      if (ticket === faucetVersion)
+        set(id, label + " · " + formatEther(amount) + (source ? " test GEN" : " bridged test GEN"));
+    } catch {
+      if (ticket === faucetVersion) set(id, label + " · Amount unavailable");
+    }
+  }));
 }
 el("payout-network").onchange = showFaucet;
 showFaucet();

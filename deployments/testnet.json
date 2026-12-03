@@ -8,8 +8,10 @@
     "mailbox": "0x6Ee210B4c78D03cE422da56ccfA7f89e7bCfDc38",
     "identityRegistry": null,
     "identityLinks": null,
-    "faucet": "0x6a76a1e517e47430c64f2f4c868b56ab065efef1",
-    "directoryFaucet": "0x9c8061465243906c3aebe81fb6539101898eebf8"
+    "faucet": "0x1754FEF63c2aE1BE49E7E8c377c8B52Ea209aDAd",
+    "directoryFaucet": "0x311DF48F0dfAD9c193FA0B51FC0965489EE21862",
+    "issuerClaims": "0xB5F4035425AfA1d022CCb8302431BFAfbDE609B1",
+    "cardFaucet": "0x1754FEF63c2aE1BE49E7E8c377c8B52Ea209aDAd"
   },
   "base": {
     "name": "Base Sepolia",
@@ -25,11 +27,13 @@
     "legacyNativePools": {
       "faucet": "0xab6bfc4f3d4a9299cc764682beefac2dab29df0d",
       "directoryFaucet": "0x69bfd04a49f990637891700076fcc1f678df7e71"
-    }
+    },
+    "issuerClaims": "0xDD14F8e473c2526C98cB526061FAA72786fEDFd2",
+    "cardFaucet": "0xC0d09a17C04E0926606f8E902A28D45d7FB6cc76"
   },
   "verifier": "0xE598fe0fb3F959f56B9E8f2686e83d487DFb8c89",
-  "faucet": "0x6e9f7278c2ca454309e28f63cb304e33c47bf049",
-  "directoryFaucet": "0x5a93cd2db54ef01fea2e922098937bd52eb8068e",
+  "faucet": "0xC0d09a17C04E0926606f8E902A28D45d7FB6cc76",
+  "directoryFaucet": "0xd056B5eaaC980a1aE87539cded747b0D4E5A6898",
   "sandboxVerifier": "0x5a9eB8035d1B4aD97e4cf7CE422025ea33DaBf05",
   "sandboxExample": {
     "kid": "a3984875-2366-4788-93e3-7e390e789f7a",
@@ -52,5 +56,15 @@
     },
     "verifier": "0x5100CA1789779551e79092e0B3C9f594B28B2194",
     "sandboxVerifier": "0x219De0FD4f14BFc23804985ce1eF3927eE117B88"
+  },
+  "previousFaucets": {
+    "source": {
+      "faucet": "0x6a76a1e517e47430c64f2f4c868b56ab065efef1",
+      "directoryFaucet": "0x9c8061465243906c3aebe81fb6539101898eebf8"
+    },
+    "base": {
+      "faucet": "0x6e9f7278c2ca454309e28f63cb304e33c47bf049",
+      "directoryFaucet": "0x5a93cd2db54ef01fea2e922098937bd52eb8068e"
+    }
   }
 }

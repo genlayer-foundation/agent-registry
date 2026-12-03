@@ -12,7 +12,7 @@ abstract contract VisaFaucet is VisaSignedAction {
     uint256 public immutable drip;
     VisaFaucet public immutable previousPool;
     address public immutable payoutToken;
-    mapping(bytes32 => bool) private paidHere;
+    mapping(bytes32 => bool) internal paidHere;
 
     event Claimed(bytes32 indexed agentHash, address indexed recipient, bytes32 indexed recordId, uint256 amount);
 
@@ -43,6 +43,7 @@ abstract contract VisaFaucet is VisaSignedAction {
 
         bytes32 digest = sha256(abi.encodePacked('{"recipient":"', addressHex(recipient), '"}'));
         verifyProof(r.observation.publicKey, kid, proof, claimPath(), digest, profile == 3);
+        markKeyPaid(r);
         paidHere[agentHash] = true;
         if (payoutToken == address(0)) {
             (bool paid,) = recipient.call{value: drip}("");
@@ -52,6 +53,8 @@ abstract contract VisaFaucet is VisaSignedAction {
         }
         emit Claimed(agentHash, recipient, id, drip);
     }
+
+    function markKeyPaid(Record memory) internal virtual {}
 
     receive() external payable {
         require(payoutToken == address(0), "fund with payout token");

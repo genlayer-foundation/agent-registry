@@ -57,17 +57,34 @@ abstract contract VisaSignedAction {
     ) internal {
         bool p256 = publicKey.length == 64;
         string memory algorithm = p256 ? "ecdsa-p256-sha256" : proof.capitalizedAlgorithm ? "Ed25519" : "ed25519";
-        bytes memory message = signatureBase(kid, proof, path, digest, algorithm, sandbox);
+        bytes memory message =
+            signatureBase(kid, proof, path, digest, algorithm, sandbox, bytes(base64Word(proof.nonce)));
         if (p256) {
-            (bytes32 x, bytes32 y) = abi.decode(publicKey, (bytes32, bytes32));
-            // Base Sepolia exposes P-256 verification at the RIP-7212 / EIP-7951 address.
-            (bool ok, bytes memory result) =
-                address(0x100).staticcall(abi.encode(sha256(message), proof.r, proof.s, x, y));
-            require(ok && result.length == 32 && abi.decode(result, (uint256)) == 1, "invalid signature");
+            if (validP256(publicKey, message, proof)) return;
+            // Taskmarket signs a 16-byte nonce in unpadded base64url. The ABI carries it left-aligned.
+            require(uint128(uint256(proof.nonce)) == 0, "invalid signature");
+            message = signatureBase(kid, proof, path, digest, algorithm, sandbox, shortNonce(proof.nonce));
+            require(validP256(publicKey, message, proof), "invalid signature");
         } else {
             bytes32 rawKey = bytes32(publicKey);
             (uint256 x, uint256 y, bool ok) = Ed25519.expand(rawKey);
             require(ok && Ed25519.verify(x, y, uint256(rawKey), proof.r, proof.s, message), "invalid signature");
+        }
+    }
+
+    function validP256(bytes memory publicKey, bytes memory message, Proof calldata proof) private view returns (bool) {
+        (bytes32 x, bytes32 y) = abi.decode(publicKey, (bytes32, bytes32));
+        (bool ok, bytes memory result) = address(0x100).staticcall(abi.encode(sha256(message), proof.r, proof.s, x, y));
+        return ok && result.length == 32 && abi.decode(result, (uint256)) == 1;
+    }
+
+    function shortNonce(bytes32 word) private pure returns (bytes memory out) {
+        bytes memory alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+        out = new bytes(22);
+        uint256 bits = uint256(word);
+        for (uint256 i; i < out.length; ++i) {
+            out[i] = alphabet[bits >> 250];
+            bits <<= 6;
         }
     }
 
@@ -77,7 +94,8 @@ abstract contract VisaSignedAction {
         string memory path,
         bytes32 digest,
         string memory algorithm,
-        bool sandbox
+        bool sandbox,
+        bytes memory nonce
     ) private pure returns (bytes memory) {
         return abi.encodePacked(
             '"@method": POST\n"@scheme": https\n"@authority": ',
@@ -100,7 +118,7 @@ abstract contract VisaSignedAction {
                 '";alg="',
                 algorithm,
                 '";nonce="',
-                base64Word(proof.nonce),
+                nonce,
                 '";tag="agent-browser-auth"'
             )
         );

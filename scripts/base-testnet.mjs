@@ -23,18 +23,21 @@ import { lookupReceipt, observe } from "../examples/observe.mjs";
 import { createPublicKey } from "node:crypto";
 
 const [mode = "check", arg] = process.argv.slice(2);
-if (!["check", "deploy", "verify"].includes(mode))
-  throw Error("Use check [address], deploy, or verify <Visa CLI UUID>.");
+if (!["check", "deploy", "pools", "verify"].includes(mode))
+  throw Error("Use check [address], deploy, pools, or verify <Visa CLI UUID>.");
 const configPath = process.env.REGISTRY_DEPLOYMENTS
   ? pathToFileURL(resolve(process.env.REGISTRY_DEPLOYMENTS))
   : new URL("../deployments/testnet.json", import.meta.url);
 const originalProgressPath = process.env.REGISTRY_DEPLOYMENTS
   ? new URL(configPath.href + ".progress")
   : new URL("../deployments/.testnet-progress.json", import.meta.url);
-const progressPath =
-  mode === "deploy" ? new URL(originalProgressPath.href + ".deploy") : originalProgressPath;
+const progressPath = ["pools", "deploy"].includes(mode)
+  ? new URL(originalProgressPath.href + "." + mode)
+  : originalProgressPath;
 if (mode !== "check") {
-  const lock = new URL(progressPath.href + ".lock");
+  const lock = new URL(
+    (mode === "pools" ? originalProgressPath.href + ".deploy" : progressPath.href) + ".lock",
+  );
   try {
     closeSync(openSync(lock, "wx"));
   } catch (error) {
@@ -196,34 +199,107 @@ async function setVerifier(name, address, verifier, allowed) {
 }
 
 function previousPool(name, tier) {
+  if (config.previousFaucets?.[name]) return config.previousFaucets[name][tier] || zeroAddress;
   const previous = config.previous?.[name];
   if ((previous?.payoutToken || zeroAddress).toLowerCase() !== (config[name].payoutToken || zeroAddress).toLowerCase())
     return zeroAddress;
   return previous?.[tier] || zeroAddress;
 }
 
-async function deployBasePool(field, contract, drip) {
-  const token = config.base.payoutToken;
-  if (getAddress(token) !== getAddress("0x11D020691eA5E7c3e3C681d14Eb4e82Acd04F571"))
-    throw Error("Expected the Base Sepolia bridged GEN token.");
-  await deploy("base", field, contract, [config.base.registry, drip, previousPool("base", field), token]);
-  const pool = config[field];
-  const asset = await client.base.readContract({
-    address: pool, abi: parseAbi(["function payoutToken() view returns (address)"]), functionName: "payoutToken",
-  });
-  if (asset !== getAddress(token)) throw Error("Unexpected Base faucet payout token.");
-  // An older ledger may contain the same contract name for a retired pool.
-  const creation = progress[contract] && await receipt("base", progress[contract]);
-  return { pool, token, drip, isNew: creation?.contractAddress?.toLowerCase() === pool.toLowerCase() };
+const poolAbi = parseAbi([
+  "function drip() view returns (uint256)",
+  "function registry() view returns (address)",
+  "function payoutToken() view returns (address)",
+  "function previousPool() view returns (address)",
+  "function issuerClaims() view returns (address)",
+  "function balanceOf(address) view returns (uint256)",
+  "function transfer(address,uint256) returns (bool)",
+]);
+
+async function poolDeployment(name, contract, args, value = 0n) {
+  const a = await artifact(contract, contract);
+  const label = [name, contract, ...args.map(String)].join(":");
+  const tx = await once(label, () =>
+    wallet[name].deployContract({ abi: a.abi, bytecode: a.bytecode.object, args, value }),
+  );
+  return getAddress((await receipt(name, tx)).contractAddress);
 }
 
-async function fundBasePool({ pool, token, drip, isNew }) {
-  if (!isNew) return;
-  const hash = await once("fund:" + pool, () => wallet.base.writeContract({
-    address: token, abi: parseAbi(["function transfer(address,uint256) returns (bool)"]),
-    functionName: "transfer", args: [pool, 10n * drip],
-  }));
-  await receipt("base", hash);
+async function deployFaucets() {
+  const token = config.base.payoutToken;
+  if (getAddress(token) !== getAddress("0x11D020691eA5E7c3e3C681d14Eb4e82Acd04F571"))
+    throw Error("Unexpected Base Sepolia GEN token.");
+  // Keep the published addresses intact until both networks have funded and verified pools.
+  const next = structuredClone(config);
+  for (const name of ["source", "base"]) {
+    const chain = config[name];
+    const pools = name === "source" ? config.source : config;
+    const nextPools = name === "source" ? next.source : next;
+    const asset = chain.payoutToken || zeroAddress;
+    const currentDeployment = Boolean(chain.issuerClaims);
+    if (!currentDeployment && (pools.faucet || pools.directoryFaucet) && mode !== "pools")
+      throw Error("Run pools to migrate the existing funded faucets.");
+    const issuerClaims =
+      chain.issuerClaims || (await poolDeployment(name, "VisaIssuerClaims", [chain.registry]));
+    next[name].issuerClaims = issuerClaims;
+    const read = (address, functionName, args = []) =>
+      client[name].readContract({ address, abi: poolAbi, functionName, args });
+    if (getAddress(await read(issuerClaims, "registry")) !== getAddress(chain.registry))
+      throw Error("Wrong issuer registry");
+    const previous = {};
+    for (const [field, contract, drip] of [
+      ["faucet", "VisaCardFaucet", parseEther("10")],
+      ["directoryFaucet", "VisaDirectoryFaucet", parseEther("1")],
+    ]) {
+      const prior = (!currentDeployment && pools[field]) || previousPool(name, field);
+      previous[field] = prior;
+      const args = [chain.registry, drip, prior, asset];
+      if (field === "faucet") args.push(issuerClaims);
+      const pool = currentDeployment
+        ? pools[field]
+        : await poolDeployment(name, contract, args, name === "source" ? 10n * drip : 0n);
+      const [amount, registry, tokenAddress, predecessor] = await Promise.all(
+        ["drip", "registry", "payoutToken", "previousPool"].map((method) => read(pool, method)),
+      );
+      if (
+        drip !== amount ||
+        getAddress(chain.registry) !== registry ||
+        getAddress(asset) !== tokenAddress ||
+        getAddress(prior) !== predecessor ||
+        (field === "faucet" && (await read(pool, "issuerClaims")) !== getAddress(issuerClaims))
+      )
+        throw Error("Unexpected faucet configuration at " + pool);
+      if (name === "base" && !currentDeployment) {
+        const hash = await once("fund:" + pool, async () => {
+          const { request } = await client.base.simulateContract({
+            address: asset,
+            abi: poolAbi,
+            functionName: "transfer",
+            args: [pool, 10n * drip],
+            account,
+          });
+          return wallet.base.writeContract(request);
+        });
+        const funding = await receipt("base", hash);
+        if (
+          (await client.base.readContract({
+            address: asset,
+            abi: poolAbi,
+            functionName: "balanceOf",
+            args: [pool],
+            blockNumber: funding.blockNumber,
+          })) <
+          10n * drip
+        )
+          throw Error("Missing GEN funding at " + pool);
+      }
+      nextPools[field] = pool;
+      if (field === "faucet") next[name].cardFaucet = pool;
+    }
+    (next.previousFaucets ??= {})[name] = previous;
+  }
+  Object.assign(config, next);
+  await save(configPath, config);
 }
 
 async function switchVerifiers() {
@@ -251,14 +327,15 @@ async function switchVerifiers() {
   }
 }
 
-if (mode === "deploy") {
-  await deploy("source", "registry", "GenLayerAgentRegistry", [
-    account.address,
-    0n,
-    config.source.mailbox,
-  ]);
+if (mode === "pools") {
+  await deployFaucets();
+} else if (mode === "deploy") {
+  await deploy("source", "registry", "GenLayerAgentRegistry", [account.address, 0n, config.source.mailbox]);
   const production = await submitVerifier("verifier", "VisaVerifier", [config.source.registry]);
-  const sandbox = await submitVerifier("sandboxVerifier", "VisaSandboxVerifier", [config.source.registry, true]);
+  const sandbox = await submitVerifier("sandboxVerifier", "VisaSandboxVerifier", [
+    config.source.registry,
+    true,
+  ]);
   await deploy("base", "registry", "RemoteAgentRegistryWithISM", [
     account.address,
     0n,
@@ -288,21 +365,7 @@ if (mode === "deploy") {
       await deploy(name, "identityLinks", "VisaIdentityLinks", [chain.registry, chain.identityRegistry]);
     }
   }
-  const cardPool = await deployBasePool("faucet", "VisaAgentFaucet", parseEther("0.1"));
-  const directoryPool = await deployBasePool("directoryFaucet", "VisaDirectoryFaucet", parseEther("0.01"));
-  await fundBasePool(cardPool);
-  await fundBasePool(directoryPool);
-  // Ten native test GEN payouts per tier, independent of the Base Sepolia balances.
-  await deploy(
-    "source", "faucet", "VisaAgentFaucet",
-    [config.source.registry, parseEther("0.1"), previousPool("source", "faucet"), zeroAddress],
-    parseEther("1"),
-  );
-  await deploy(
-    "source", "directoryFaucet", "VisaDirectoryFaucet",
-    [config.source.registry, parseEther("0.01"), previousPool("source", "directoryFaucet"), zeroAddress],
-    parseEther("0.1"),
-  );
+  await deployFaucets();
   await finalizeVerifier("verifier", production);
   await finalizeVerifier("sandboxVerifier", sandbox);
   await switchVerifiers();

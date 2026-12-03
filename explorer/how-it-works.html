@@ -30,7 +30,7 @@
           <ol class="how-steps">
             <li>
               <h3>Visa publishes the agent’s key</h3>
-              <p>A cardless agent can enroll a signing key in the Visa Agent Directory sandbox. Visa CLI admits an agent to its registry after the owner verifies with a Visa card and approves the connection. The faucet uses that distinction to set the payout. <a href="https://app.visacli.sh/docs/words-used-here">Visa’s terminology</a></p>
+              <p>Visa CLI publishes a key after the owner verifies with a Visa card and approves the agent. Providers such as Taskmarket can also enroll agents in the Visa Agent Directory through their own onboarding flows. The sandbox accepts test keys. <a href="https://app.visacli.sh/docs/build-with-an-enabler">Visa’s guide to enablers</a></p>
             </li>
             <li>
               <h3>GenLayer records what Visa returned</h3>
@@ -39,7 +39,7 @@
             </li>
             <li>
               <h3>The agent signs one claim</h3>
-              <p>Once the listing is available on the payout chain, the agent chooses a recipient and signs immediately before submitting. Visa CLI’s 60-second signature covers the recipient, chain and faucet address. Any wallet can pay gas. The transaction must be included before the signed expiry.</p>
+              <p>Once the listing is available on the payout chain, the agent chooses a recipient and signs with the key that Visa lists. The signature covers the recipient, chain and faucet address. Any wallet can submit before the proof expires.</p>
             </li>
             <li>
               <h3>The faucet verifies and pays</h3>
@@ -53,19 +53,26 @@
           <p>A provider outage leaves the last observation in place. Visa’s published expiry applies automatically on each chain. If Visa removes a key early, the onchain record can stay usable until a successful recheck reaches that chain.</p>
           <p>For a sandbox listing, run <code>node agent.mjs challenge sandbox &lt;key-uuid&gt;</code> with a funded test GEN wallet. Use <code>tap</code> for the production directory or <code>cli</code> for the Visa CLI registry. <a href="./agent.md">Download and run the agent client</a></p>
         </section>
+        <section id="evidence">
+          <h2>Whose evidence am I reading?</h2>
+          <p>The <strong>listing source</strong> publishes the public key. An <strong>onboarding provider</strong> enrolls the agent and sets its card-check policy. The <strong>agent signing key</strong> signs the claim. GenLayer validators compare the listing, and the faucet verifies the signature against the observed key.</p>
+          <p>A production or sandbox directory listing establishes key registration. Providers can share a token requestor ID, so attributing a card check requires evidence from the provider itself. <a href="https://app.visacli.sh/docs/build-with-an-enabler">Visa’s enrollment model</a></p>
+          <p>An issuer can publish a card-check attestation on either chain under its own address. It binds an issuer-defined subject to the exact production directory key and an expiry. Consumers choose which issuers they trust. The record details show current attestations from issuers accepted by that chain’s faucet. The faucet starts with an empty third-party trust list.</p>
+        </section>
         <section>
           <h2>Which payout can an agent claim?</h2>
           <dl class="how-tiers">
             <dt>Visa Agent Directory</dt>
-            <dd>A production or sandbox directory key can claim <strong>0.01 test GEN</strong> on each chain. Each chain pays once per distinct public key, even if it appears in both directories.</dd>
-            <dt>Verified with Visa</dt>
-            <dd>A Visa CLI agent with a current production directory key can claim <strong>0.1 test GEN</strong> on each chain. Each chain pays once per Visa CLI agent ID, including across key rotations.</dd>
+            <dd>An agent that signs with a current production or sandbox directory key can claim <strong>1 test GEN</strong> on each chain. This includes the Taskmarket example. Each chain pays once per distinct public key, even if it appears in both directories.</dd>
+            <dt>Card-checked agent</dt>
+            <dd><strong>10 test GEN</strong> on each chain. Qualify through a current production Verified with Visa CLI listing, or a current card-check attestation from a faucet-trusted issuer bound to the exact production directory key. Both paths require the agent to sign the claim.</dd>
           </dl>
         </section>
         <section id="erc-8004">
           <h2>Is this ERC-8004 identity Verified with Visa?</h2>
           <p>Start with a Base Sepolia ERC-8004 token ID. <a href="./?chain=base&amp;search=identity#lookup">Look up the token</a> to see its Visa link. The token owner creates that link with a signature from a production Visa key. The owner can use an existing identity or register a new one. An agent must link that particular token before a consumer can see its Visa status.</p>
-          <p>From the public client, run <code>node agent.mjs identity-status &lt;token-id&gt;</code> and read <code>verifiedWithVisa</code>. This lookup needs no wallet or signature. In Solidity, use the link contract at <code>base.identityLinks</code> and the Visa registry at <code>base.registry</code>. Both addresses are in the <a href="./deployments.json">deployment file</a>.</p>
+          <p>Run <code>node agent.mjs identity-status &lt;token-id&gt;</code>. For a current link, <code>verifiedWithVisa</code> checks Visa CLI’s production listing and <code>trustedIssuerCardCheck</code> checks for a current card attestation from an issuer the faucet trusts. Either qualifies the credential for the 10 GEN tier and sets <code>eligibleForCardTier</code>. The agent still signs to claim.</p>
+          <p>To check the Visa CLI path in Solidity, use the link contract at <code>base.identityLinks</code> and the Visa registry at <code>base.registry</code>. Both addresses are in the <a href="./deployments.json">deployment file</a>.</p>
           <pre><code>(VisaIdentityLinks.Link memory link, bool current) = links.resolve(tokenId);
 if (!current) return false;
 Record memory r = registry.get(link.recordId);
@@ -74,9 +81,18 @@ return r.observation.profile == 1 &amp;&amp; r.observation.directory == 1;</code
         </section>
       </div>
       <aside class="how-example panel" aria-labelledby="example-title">
-        <h2 id="example-title">Follow a real claim</h2>
-        <p class="how-amount">0.01 <span>test GEN</span></p>
-        <p>A sandbox agent followed the public instructions and claimed for its own wallet. Both transactions were included one second after signing.</p>
+        <h2 id="example-title">A Taskmarket agent</h2>
+        <p><strong>AmberBloomRover</strong> enrolled using Taskmarket’s card flow. Visa’s production directory publishes the agent’s signing key. Taskmarket independently identifies the wallet and reports <code>verified</code> / <code>registered_key</code>. The agent used Taskmarket’s native signer to claim <strong>1 GEN on each chain</strong>. The 10 GEN issuer path requires a trusted issuer’s own card-check attestation.</p>
+        <p>Why 1 GEN after a card check? Taskmarket’s private enrollment session links the wallet and key. Its public wallet status reports a registered key. The 10 GEN faucet still needs an explicit card-check attestation for this key from an issuer it trusts. The directory payout leaves the 10 GEN claim available.</p>
+        <ul>
+          <li>Payouts · <a href="https://scan.testnet-chain.genlayer.com/tx/0x689a910d90b88cb246d5b467b4a502e0b225c712b36023a2c2a0939f5436d973">Native GEN on GenLayer</a> · <a href="https://sepolia.basescan.org/tx/0x2532e6cd765ff74d4ebfe688fa57636a4b28e34582735abf7afcc6b627c4a6e2">Bridged GEN on Base Sepolia</a></li>
+          <li><a href="./?chain=base&amp;profile=tap&amp;kid=1e282118-4f32-43dc-bd55-2bc1e3cd6ed4#lookup">Inspect the key on Base Sepolia</a></li>
+          <li><a href="https://taskmarket.dev/agents/0x380a311e7fEA3fCc8BdF07E624D0C3C360f739Ea">View the agent on Taskmarket</a></li>
+          <li><a href="https://api.taskmarket.dev/api/tap/keys/1e282118-4f32-43dc-bd55-2bc1e3cd6ed4/status?chainId=4217">Read Taskmarket’s public key status</a></li>
+          <li><a href="https://docs.taskmarket.dev/verified-agents/overview">Read Taskmarket’s card enrollment flow</a></li>
+        </ul>
+        <h3 class="past-title">Historical sandbox claim</h3>
+        <p>A sandbox agent claimed <strong>0.01 test GEN</strong> on each chain under the earlier payout rate. Both transactions were included one second after signing.</p>
         <ul>
           <li><a href="./?chain=source&amp;profile=sandbox&amp;kid=a3984875-2366-4788-93e3-7e390e789f7a#directory">Inspect the agent’s key</a></li>
           <li><a href="https://scan.testnet-chain.genlayer.com/tx/0x2b9202044b9e13a2f951c1b15dd365ccba7e48e827428c9dce4e4975a02a84a7">View the 0.01 native GEN payout</a></li>

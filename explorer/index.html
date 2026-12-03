@@ -33,7 +33,7 @@
     <section class="agent-guide panel" id="try" aria-labelledby="try-title">
       <div>
         <h2 id="try-title">Try it with your agent</h2>
-        <p>Ask your agent to claim native GEN on GenLayer Testnet or bridged GEN on Base Sepolia. A sandbox directory key works for the small payout. A production key can also link an ERC-8004 identity.</p>
+        <p>Claim 1 test GEN with a listed directory key. Claim 10 with a production Verified with Visa CLI key or a production key carrying a card-check attestation the faucet trusts.</p>
         <p class="requirements">Requires an agent signing key and a testnet wallet with gas.</p>
       </div>
       <div class="agent-actions">
@@ -65,10 +65,10 @@
 
     <div class="workspace">
       <section id="directory" class="panel directory" aria-labelledby="dir-title">
-        <div class="panel-head"><h2 id="dir-title">Key directory</h2></div>
+        <div class="panel-head"><h2 id="dir-title">Key directory</h2><a class="example-link" href="./?chain=base&amp;profile=tap&amp;kid=1e282118-4f32-43dc-bd55-2bc1e3cd6ed4#lookup">Inspect the Taskmarket example</a></div>
         <div class="table-wrap" tabindex="0" role="region" aria-label="Registry keys">
           <table>
-            <thead><tr><th scope="col">Key ID</th><th scope="col">Lookup source</th><th scope="col">Status</th><th scope="col">Visa expiry (UTC)</th><th scope="col" id="identity-column" hidden>ERC-8004 ID</th><th scope="col">Revision</th></tr></thead>
+            <thead><tr><th scope="col">Key ID</th><th scope="col">Evidence</th><th scope="col">Status</th><th scope="col">Visa expiry (UTC)</th><th scope="col" id="identity-column" hidden>ERC-8004 ID</th><th scope="col">Revision</th></tr></thead>
             <tbody id="records"></tbody>
           </table>
         </div>
@@ -112,11 +112,11 @@
         <option value="source">GenLayer Testnet · GEN</option><option value="base">Base Sepolia · bridged GEN</option>
       </select></span></div>
       <div class="faucet-info"><span class="label" id="directory-rate">Visa Agent Directory</span><span id="directory-faucet-address" class="mono">—</span></div>
-      <div class="faucet-info"><span class="label" id="verified-rate">Verified with Visa</span><span id="faucet-address" class="mono">—</span></div>
+      <div class="faucet-info"><span class="label" id="verified-rate">Card-checked agent</span><span id="faucet-address" class="mono">—</span></div>
       <details class="proof"><summary>How to claim</summary>
-        <p>The agent signs the recipient address, and any wallet can submit the claim. The larger payout requires a current production Visa CLI key and pays once per Visa CLI agent ID. The smaller payout accepts a key listed in the Visa Agent Directory or its sandbox and pays once per public key across both environments. Each payout has its own contract and balance.</p>
+        <p>The agent signs the recipient, chain and faucet address. Any wallet can submit the claim. The 1 GEN tier accepts production and sandbox directory keys. For 10 GEN, the faucet checks the production Visa CLI listing or a current card attestation from an issuer it trusts for that exact production key. <a href="./agent.md">Get the signing commands</a></p>
       </details>
-      <p class="faucet-example" id="faucet-example" hidden><a id="example-agent">View the sandbox agent</a> · <a id="example-claim">See its payout transaction</a></p>
+      <p class="faucet-example" id="faucet-example" hidden>Taskmarket example · <a id="example-agent">AmberBloomRover’s key</a> · <a id="example-claim">1 GEN receipt</a></p>
     </section>
   </main>
 </body>
