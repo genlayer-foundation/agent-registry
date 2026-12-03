@@ -265,10 +265,15 @@ async function refresh() {
       evidence.className = "record-evidence";
       if (isTaskmarketExample(record.observation)) evidence.append(node("small", "Taskmarket example"));
       if (record.evidence.issuerClaims.length) evidence.append(node("small", "Trusted card attestation"));
+      const status = node("span", record.status);
+      status.className = "record-status";
+      status.dataset.current = String(record.current);
+      const statusCell = document.createElement("td");
+      statusCell.append(status);
       row.append(
         cell,
         evidence,
-        node("td", record.status),
+        statusCell,
         expiry,
         node("td", String(record.revision)),
       );

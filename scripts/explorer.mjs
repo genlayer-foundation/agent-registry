@@ -1,11 +1,12 @@
 import { build, context } from "esbuild";
-import { copyFile, mkdir } from "node:fs/promises";
+import { copyFile, cp, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 process.chdir(fileURLToPath(new URL("../", import.meta.url)));
 const out = process.env.REGISTRY_EXPLORER_OUT || "dist";
 await mkdir(out, { recursive: true });
 await Promise.all([
+  cp("explorer/brand", join(out, "brand"), { recursive: true }),
   copyFile("explorer/agent.md", join(out, "agent.md")),
   copyFile("explorer/index.html", join(out, "index.html")),
   copyFile("explorer/how-it-works.html", join(out, "how-it-works.html")),

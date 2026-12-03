@@ -1,0 +1,9 @@
+Wordmark, Strong Mark and hero artwork from GenLayer Foundation's design system.
+https://github.com/genlayer-foundation/genlayer-design
+
+Switzer Variable by Indian Type Foundry, distributed with the GenLayer design
+system for self-hosting under the Fontshare license.
+https://www.fontshare.com/fonts/switzer
+
+Space Grotesk by the Space Grotesk Project Authors. See OFL-SpaceGrotesk.txt.
+https://github.com/google/fonts/tree/main/ofl/spacegrotesk

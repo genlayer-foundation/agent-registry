@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#191f3d">
+  <meta name="theme-color" content="#ffffff">
   <title>Onchain Registry for Visa Agents</title>
+  <link rel="icon" href="./brand/GenLayer_Mark_Black.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
   <script type="module" src="./app.js"></script>
 </head>
@@ -12,22 +13,15 @@
   <a class="skip" href="#main">Skip to registry</a>
   <header class="masthead">
     <div class="shell masthead-inner">
-      <a class="wordmark" href="#main" aria-label="Onchain Registry for Visa Agents home"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>GenLayer · Visa Agents</a>
+      <a class="wordmark" href="#main" aria-label="Onchain Registry for Visa Agents home"><img src="./brand/GenLayer_Logo_Black.svg" alt="GenLayer" width="118" height="28"><span>Visa Agents</span></a>
       <nav aria-label="Main navigation"><a href="./how-it-works.html">How it works</a><a href="#try">Try it</a><a href="#directory">Directory</a><a href="#faucet">Faucet</a></nav>
     </div>
   </header>
   <main id="main" class="shell">
     <section class="intro" aria-labelledby="title">
       <div>
-        <h1 id="title">Onchain Registry for Visa Agents</h1>
+        <h1 id="title">Onchain Registry <span>for Visa Agents</span></h1>
         <p>Look up public signing keys from Visa CLI’s registry and the Visa Agent Directory. GenLayer Testnet records the results onchain so contracts on Base Sepolia can check them.</p>
-      </div>
-      <div class="network-picker">
-        <label for="chain">Network</label>
-        <span class="select-wrap"><select id="chain">
-          <option value="source">GenLayer Testnet</option>
-          <option value="base">Base Sepolia</option>
-        </select></span>
       </div>
     </section>
     <section class="agent-guide panel" id="try" aria-labelledby="try-title">
@@ -43,25 +37,34 @@
         <span id="copy-status" role="status"></span>
       </div>
     </section>
-    <div class="network-summary">
+    <div class="network-summary panel">
+      <div class="network-picker">
+        <label for="chain">Network</label>
+        <span class="select-wrap"><select id="chain">
+          <option value="source">GenLayer Testnet</option>
+          <option value="base">Base Sepolia</option>
+        </select></span>
+      </div>
       <div><span class="label">Registry contract</span><a id="registry-link" class="address-link">—</a></div>
       <div><span class="label">Block</span><span id="block" class="mono">—</span></div>
       <div><span class="label">Observed keys</span><span id="count" class="mono">—</span></div>
       <div><button id="refresh" class="secondary" type="button">Refresh</button></div>
     </div>
-    <p id="status" role="status">Reading deployment settings…</p>
-    <noscript>Enable JavaScript to read the selected chain.</noscript>
-    <details class="settings">
-      <summary>Registry settings</summary>
-      <form id="settings">
-        <label for="address">Registry address for the selected network</label>
-        <div class="address-row">
-          <input id="address" name="address" placeholder="0x…" autocomplete="off" spellcheck="false" maxlength="42" required>
-          <button id="save-address" type="submit" class="primary">Use address</button>
-          <button id="reset-address" type="button" class="secondary">Use default</button>
-        </div>
-      </form>
-    </details>
+    <div class="registry-tools">
+      <p id="status" role="status">Reading deployment settings…</p>
+      <noscript>Enable JavaScript to read the selected chain.</noscript>
+      <details class="settings">
+        <summary>Registry settings</summary>
+        <form id="settings">
+          <label for="address">Registry address for the selected network</label>
+          <div class="address-row">
+            <input id="address" name="address" placeholder="0x…" autocomplete="off" spellcheck="false" maxlength="42" required>
+            <button id="save-address" type="submit" class="primary">Use address</button>
+            <button id="reset-address" type="button" class="secondary">Use default</button>
+          </div>
+        </form>
+      </details>
+    </div>
 
     <div class="workspace">
       <section id="directory" class="panel directory" aria-labelledby="dir-title">
