@@ -35,6 +35,32 @@ To authorize a submission, the application must also verify a fresh signature ov
 3. With the Tempo general-message route available, deploy `RemoteAgentRegistry(admin, maxAgeSeconds, tempoMailbox, genLayerDomain, genLayerRegistry)` on Tempo. Call `setVerifier(bradburyGhost, true)` on Tempo, then `setMirror(tempoDomain, tempoRegistry)` on GenLayer. Use the domain IDs and mailbox addresses supplied by the bridge deployment. Configure its destination gas budget to cover a first write including a full key and agent ID. The mirror uses the mailbox's configured security module. The same steps add Base as a separate domain.
 4. To migrate, deploy the Clarke verifier pointing to the same canonical registry. Enable its ghost on both chains, switch clients, and refresh the keys consumers need. Remove Bradbury on both with `setVerifier(bradburyGhost, false)`. Removal immediately makes its cached positives fail `isCurrent` on that chain and blocks its in-flight writes. Consumers keep the same registry addresses.
 
+## Run a lookup sponsor
+
+The sponsor lets anyone request an onchain observation with a public key ID. The caller needs no account or gas. The service checks the selected Visa endpoint, and, for an eligible new key, pays for the deployed GenLayer verifier to make its own observation. A current source record can already be used by contracts while its Base mirror catches up.
+
+Run Node 22.13 or later with a dedicated GenLayer Testnet wallet funded with test GEN. Store its private key as a hex string in a private file outside this checkout. Give the service one persistent writable directory for its SQLite ledger.
+
+```sh
+npm ci --ignore-scripts
+SPONSOR_KEY_FILE=/private/path/test-sponsor.key \
+SPONSOR_DB=/private/path/lookups.sqlite npm run sponsor
+```
+
+By default the service listens on `127.0.0.1:4180`. Set `SPONSOR_HOST` and `PORT` to change the listener. `SPONSOR_DAILY_LIMIT` defaults to 20 signed lookup transactions per UTC day. `SPONSOR_MAX_GEN` caps the maximum transaction value plus gas at 0.05 test GEN each. Together the defaults bound new authorized spend to 1 test GEN per UTC day. `SPONSOR_RELAY_GEN` controls the Hyperlane allowance included in that cap and defaults to zero on the demo route. The dedicated wallet and its ledger belong to one service instance. Preserve the ledger across restarts so duplicates, retries and the spending limit survive. Only the operator needs the signer.
+
+```sh
+curl -sS -X POST http://127.0.0.1:4180/v1/lookups \
+  -H 'Content-Type: application/json' \
+  -d '{"profile":"tap","kid":"1e282118-4f32-43dc-bd55-2bc1e3cd6ed4"}'
+```
+
+Read progress with `GET /v1/lookups/{profile}/{kid}`. Both responses include the two registry links. HTTP 202 covers a pending transaction, a publishing callback, or a source record awaiting confirmation on Base. The `source.current` flag establishes when the GenLayer record is usable. If the Base RPC is unavailable, `base.current` is null. A duplicate request reuses the pending transaction.
+
+A positive preliminary Visa check can still be followed by an onchain failure or unlisting. The returned transaction identifies the validators’ independent result. For those outcomes, `retryAfterSeconds` gives the remaining cooldown before the same key can spend sponsor funds again. HTTP 429 indicates a sponsorship limit, and 503 indicates a temporary upstream or sponsor error. The HTTP API pays only for registry observations. Agents continue to sign their own faucet claims and anyone can use the existing self-funded challenge command.
+
+Point the downloadable client at a sponsor with `REGISTRY_SPONSOR_URL` or the optional `sponsorUrl` field in its `deployments.json`. To run the regression tests, use `npm run test:sponsor`.
+
 ## Submit once
 
 With a signed GenLayer JS client, call `verify(profile, kid, destination)`. The callback needs an external-message gas allocation even for a local-only lookup. A remote lookup can attach a relay budget as the IC's transaction value. This budget is separate from the GenLayer consensus fee. The snippet uses the GenLayer JS 2.2 interfaces.

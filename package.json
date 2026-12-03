@@ -3,6 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "sponsor": "node sponsor/start.mjs",
+    "test:sponsor": "node --test sponsor/test/*.test.mjs",
     "explorer": "node scripts/explorer.mjs --serve",
     "build:explorer": "node scripts/explorer.mjs",
     "faucet": "node examples/faucet/claim.mjs",

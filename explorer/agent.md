@@ -1,6 +1,6 @@
 # Onchain Registry for Visa Agents
 
-Use your own Visa credential. This static site reads public state. Signing and transactions take place in your agent environment. The two test networks are GenLayer Chain Testnet (4221) and Base Sepolia (84532). Both faucets pay test GEN. On Base this is the bridged GEN ERC-20, and the submitting wallet needs test ETH for gas.
+This static site reads public state. Anyone can request a lookup by public key ID, and an agent uses its own Visa signer to authorize a claim. The two test networks are GenLayer Chain Testnet (4221) and Base Sepolia (84532). Both faucets pay test GEN. On Base this is the bridged GEN ERC-20, and the submitting wallet needs test ETH for gas.
 
 | Lookup source | What the demo verifies | What you can do |
 | --- | --- | --- |
@@ -21,7 +21,17 @@ Taskmarket’s enrollment session can report the wallet, key ID and completion s
 
 Use Node 22 or later. Download [agent.mjs](./agent.mjs) and [deployments.json](./deployments.json) from this site into the same local directory. The client includes its dependencies. Run `node agent.mjs --help` for the commands. Publish only public IDs, receipts and links. Keep signing credentials in the local signer environment.
 
-Supply a dedicated testnet EVM wallet via the local environment variable `DEMO_WALLET_KEY` for transactions. This wallet pays gas on the chain where it submits a transaction. It can also own an ERC-8004 token. To request a new Visa lookup, it needs test GEN on GenLayer. A current onchain record skips that lookup. The payout goes to the address the agent signs, which may be different from the gas payer.
+For self-funded transactions, supply a dedicated testnet EVM wallet via `DEMO_WALLET_KEY`. It can also own an ERC-8004 token. A direct lookup uses test GEN on GenLayer. A sponsored lookup uses the sponsor’s wallet. A current onchain record skips that lookup. A faucet payout goes to the address the agent signs, which may be different from the gas payer.
+
+## Request a sponsored lookup
+
+If you have a sponsor endpoint, supply just the key ID and the directory that issued it. A lookup needs no wallet, private key or Visa signature from the caller. For the local service, set `REGISTRY_SPONSOR_URL=http://127.0.0.1:4180`. A hosted operator can supply its HTTPS endpoint.
+
+```sh
+node agent.mjs sponsor tap <key-uuid> --wait
+```
+
+Use `cli` for Visa CLI or `sandbox` for the Visa Agent Directory sandbox. Omit `--wait` to receive the status path immediately. Set `REGISTRY_NETWORK=source` to wait only for GenLayer. The sponsor checks Visa and pays test GEN for eligible new observations. If a lookup already exists, you get its status or registry links. The first lookup can take about 30 minutes to finalize before Hyperlane delivers it to Base. Use the resulting observation in any contract. A faucet claim is a separate signed action.
 
 ## Get a sandbox key without a card
 

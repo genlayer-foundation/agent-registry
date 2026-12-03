@@ -1,0 +1,73 @@
+import { setTimeout as sleep } from "node:timers/promises";
+
+export async function sponsoredLookup(args, endpoint, print) {
+  const [profile, kid, flag] = args;
+  const network = process.env.REGISTRY_NETWORK || "base";
+  if (!["source", "base"].includes(network)) throw Error("Choose source or base for REGISTRY_NETWORK.");
+  if (!["cli", "tap", "sandbox"].includes(profile) || !kid || args.length > 3 || (flag && flag !== "--wait"))
+    throw Error("Use sponsor <cli|tap|sandbox> <key-id> [--wait].");
+  if (!endpoint) throw Error("Set REGISTRY_SPONSOR_URL to your lookup sponsor's HTTP endpoint.");
+  const origin = new URL(endpoint);
+  if (
+    origin.username ||
+    origin.password ||
+    origin.search ||
+    origin.hash ||
+    (origin.protocol !== "https:" &&
+      !(origin.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname)))
+  )
+    throw Error("Use an HTTPS sponsor endpoint or a loopback HTTP address.");
+  const url = new URL("v1/lookups", origin.href.replace(/\/?$/, "/"));
+  const status = url.href + "/" + encodeURIComponent(profile) + "/" + encodeURIComponent(kid);
+  const deadline = Date.now() + 2 * 60 * 60 * 1000;
+  let method = "POST",
+    state;
+  for (;;) {
+    let response;
+    try {
+      response = await fetch(method === "POST" ? url : status, {
+        method,
+        redirect: "error",
+        signal: AbortSignal.timeout(60000),
+        ...(method === "POST" && {
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ profile, kid }),
+        }),
+      });
+    } catch (error) {
+      if (flag !== "--wait" || Date.now() >= deadline) throw error;
+      console.error("Sponsor connection interrupted. Retrying", method, status);
+      await sleep(20000);
+      continue;
+    }
+    const result = await response.json();
+    if (!response.ok) {
+      if (
+        method === "GET" &&
+        flag === "--wait" &&
+        [429, 503].includes(response.status) &&
+        Date.now() < deadline
+      ) {
+        await sleep(20000);
+        continue;
+      }
+      throw Error(result.error || "Sponsor HTTP " + response.status);
+    }
+    if (
+      flag !== "--wait" ||
+      (network === "source" && result.source.current) ||
+      !["pending", "publishing", "mirroring", "mirror_unavailable"].includes(result.state)
+    ) {
+      print(result);
+      if (["failed", "ineligible", "unlisted"].includes(result.state)) process.exitCode = 1;
+      return;
+    }
+    const progress = [result.state, result.consensus].filter(Boolean).join(" ");
+    if (state !== progress)
+      console.error("Sponsored lookup", progress, result.transaction || result.envelope || "", status);
+    if (Date.now() >= deadline) throw Error("Lookup is still pending. Resume at " + status);
+    state = progress;
+    method = "GET";
+    await sleep(20000);
+  }
+}

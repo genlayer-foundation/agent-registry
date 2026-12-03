@@ -21,12 +21,14 @@ import { baseSepolia } from "viem/chains";
 import { privateKeyToAccount } from "viem/accounts";
 import { attest, claimArgs, claimRequest, identityRequest, visaProof } from "./faucet/proof.mjs";
 import { keyAttestation } from "./tap-sign.mjs";
+import { sponsoredLookup } from "./sponsored-lookup.mjs";
 import { finalizedLookup, lookupReceipt, observe, reflectsLookup, temporaryRpcError } from "./observe.mjs";
 import { clientFor, connect, identityAbi, keyId, linksAbi, parseTokenId, verifiedWithVisa } from "../explorer/registry.js";
 
 const help = `Onchain Registry for Visa Agents · testnets only · Node 22+
   sandbox-register                     Enroll your public key using a Basis Theory test tenant
   status <cli|tap|sandbox> <key-id>    Read the observation and optional link on the selected chain
+  sponsor <cli|tap|sandbox> <key-id> [--wait]  Ask a sponsor to pay for a public registry lookup
   identity-status <token-id>           Read whether a Base ERC-8004 identity has a current card-verified Visa link
   observe <cli|tap|sandbox> <key-id>   Request GenLayer verification and wait for the selected chain
   challenge <cli|tap|sandbox> <key-id> Recheck Visa even if a listing is current, using any gas wallet
@@ -53,6 +55,10 @@ async function main() {
   const c = JSON.parse(await readFile(new URL("./deployments.json", import.meta.url)));
   if (c.base.chainId !== baseSepolia.id || c.source.chainId !== testnetBradbury.id)
     throw Error("Unexpected testnet configuration.");
+  if (cmd === "sponsor") {
+    const endpoint = process.env.REGISTRY_SPONSOR_URL || c.sponsorUrl;
+    return sponsoredLookup(args, endpoint, (result) => console.log(JSON.stringify(result, null, 2)));
+  }
   const name = process.env.REGISTRY_NETWORK || "base";
   if (!["base", "source"].includes(name)) throw Error("Choose base or source.");
   const net = c[name],
