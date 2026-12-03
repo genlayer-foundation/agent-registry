@@ -26,6 +26,8 @@ aws cloudformation describe-stacks --stack-name agent-registry-sponsor-testnet \
   --query 'Stacks[0].Outputs[?OutputKey==`Endpoint`].OutputValue | [0]' --output text
 ```
 
-Fund the returned address with native GenLayer **testnet** GEN. Use the HTTPS endpoint as `sponsorUrl` in the public deployment manifest. A GET for a known key checks both registries without requesting a new observation. Inspect Lambda’s CloudWatch log group for upstream errors. The testnet service reserves one execution at a time for the shared signer and caps new transactions at ten per UTC day and 0.02 test GEN per transaction. The cap applies to onchain transactions. AWS meters the API and infrastructure separately.
+Fund the returned address with native GenLayer **testnet** GEN. Use the HTTPS endpoint as `sponsorUrl` in the public deployment manifest. A GET for a known key checks both registries without requesting a new observation. Inspect Lambda’s CloudWatch log group for upstream errors. Up to six concurrent requests can check the registries. Before releasing any signed transaction for broadcast, DynamoDB atomically records its nonce, key and budget reservation. The service caps new transactions at ten per UTC day and 0.02 test GEN per transaction. The cap applies to onchain transactions. AWS meters the API and infrastructure separately.
 
 For rollback, redeploy the stack with a previous artifact key from the private bucket. The stack retains the signer and ledger on deletion or replacement. Keep those resources together when restoring service.
+
+Run `node sponsor/aws/test-ledger.mjs` with a test AWS profile to exercise concurrent nonces and the spending cap against DynamoDB. It creates and removes a uniquely named test table. It broadcasts no transactions.

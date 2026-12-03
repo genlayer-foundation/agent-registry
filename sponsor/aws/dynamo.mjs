@@ -1,5 +1,6 @@
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DynamoDBDocumentClient, GetCommand, TransactWriteCommand } from "@aws-sdk/lib-dynamodb";
+import { parseTransaction } from "viem";
 import { LookupError } from "../preflight.mjs";
 
 export function dynamoLedger(table, identity) {
@@ -19,10 +20,23 @@ export function dynamoLedger(table, identity) {
     signed: () => get(lock),
     count: async (day) => (await get(budget(day)))?.total || 0,
     async reserve(row, day, limit) {
+      // A concurrent signer can prepare its envelope before another invocation releases the signed lock.
+      // Remember the nonce after release so only one envelope for that nonce can ever be broadcast.
+      const { nonce } = parseTransaction(row.raw);
       try {
         await client.send(
           new TransactWriteCommand({
             TransactItems: [
+              {
+                Update: {
+                  TableName: table,
+                  Key: key("nonce"),
+                  UpdateExpression: "SET #n=:nonce",
+                  ConditionExpression: "attribute_not_exists(#n) OR #n < :nonce",
+                  ExpressionAttributeNames: { "#n": "lastNonce" },
+                  ExpressionAttributeValues: { ":nonce": nonce },
+                },
+              },
               {
                 Put: {
                   TableName: table,
@@ -58,6 +72,12 @@ export function dynamoLedger(table, identity) {
           }),
         );
       } catch (e) {
+        if (
+          e.name === "TransactionConflictException" ||
+          (e.name === "TransactionCanceledException" &&
+            e.CancellationReasons?.some((x) => x.Code === "TransactionConflict"))
+        )
+          throw new LookupError(429, "Another lookup is being submitted. Retry shortly.");
         if (conditional(e))
           throw new LookupError(429, "A lookup is already in flight or the daily budget has been used.");
         throw e;

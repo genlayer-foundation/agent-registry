@@ -65,7 +65,7 @@ Resources:
       Role: !GetAtt ExecutionRole.Arn
       MemorySize: 512
       Timeout: 28
-      ReservedConcurrentExecutions: 1
+      ReservedConcurrentExecutions: 6
       Environment:
         Variables: {SIGNER_SECRET: !Ref Signer, LEDGER_TABLE: !Ref Ledger}
   Api:
