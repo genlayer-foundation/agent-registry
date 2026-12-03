@@ -23,9 +23,10 @@ export async function sponsoredLookup(args, endpoint, print) {
   let method = "POST",
     state;
   for (;;) {
+    const requestUrl = method === "POST" ? url.href : status;
     let response;
     try {
-      response = await fetch(method === "POST" ? url : status, {
+      response = await fetch(requestUrl, {
         method,
         redirect: "error",
         signal: AbortSignal.timeout(60000),
@@ -36,7 +37,7 @@ export async function sponsoredLookup(args, endpoint, print) {
       });
     } catch (error) {
       if (flag !== "--wait" || Date.now() >= deadline) throw error;
-      console.error("Sponsor connection interrupted. Retrying", method, status);
+      console.error("Sponsor connection interrupted. Retrying", method, requestUrl);
       await sleep(20000);
       continue;
     }
@@ -48,7 +49,7 @@ export async function sponsoredLookup(args, endpoint, print) {
         (result.retryAfterSeconds || 0) <= 60 &&
         Date.now() < deadline
       ) {
-        console.error("Sponsor temporarily unavailable. Retrying", method, status);
+        console.error("Sponsor temporarily unavailable. Retrying", method, requestUrl);
         await sleep(1000 * Math.max(20, result.retryAfterSeconds || 0));
         continue;
       }
