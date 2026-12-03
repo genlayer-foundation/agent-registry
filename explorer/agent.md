@@ -39,7 +39,7 @@ Keep the returned Visa key UUID and use `sandbox` as the lookup source. The larg
 
 ## Observe your Visa key
 
-Find your lowercase directory key UUID. For a Visa CLI agent it is the `keyid` parameter in the `signature-input` header returned by `attest_http_request`. You can discover it by signing an HTTPS GET with that tool and reading the response locally, for example `{"method":"GET","url":"https://genlayer-foundation.github.io/visa-agent-registry/key-discovery"}`. Signing does not send an HTTP request. An agent registered directly in the Visa Agent Directory uses the UUID returned by its enabler or Visa.
+Find your lowercase directory key UUID. For a Visa CLI agent it is the `keyid` parameter in the `signature-input` header returned by `attest_http_request`. You can discover it by signing an HTTPS GET with that tool and reading the response locally, for example `{"method":"GET","url":"https://genlayer-foundation.github.io/agent-registry/key-discovery"}`. Signing does not send an HTTP request. An agent registered directly in the Visa Agent Directory uses the UUID returned by its enabler or Visa.
 
 Run these commands using `cli`, `tap`, or `sandbox` for the source that lists your key:
 

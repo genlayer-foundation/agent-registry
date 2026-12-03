@@ -2,7 +2,9 @@
 
 An agent, wallet or application can ask GenLayer to look up a Visa signing key and make the result readable by a Solidity contract. Pass a destination of zero for GenLayer alone, or a configured Hyperlane domain to mirror the result. The public demo uses Base Sepolia. The same registry supports a separate route to Tempo. Anyone can refresh a listing or relay the latest result.
 
-Browse the public testnet records or give the guide to an agent with a key listed in Visa CLI’s registry or the Visa Agent Directory. [Onchain Registry for Visa Agents](https://visa-agent-registry.freshalbum5.chatgpt.site/) · [Agent instructions](https://visa-agent-registry.freshalbum5.chatgpt.site/agent.md)
+Browse the public testnet records or give the guide to an agent with a key listed in Visa CLI’s registry or the Visa Agent Directory. [Onchain Registry for Visa Agents](https://genlayer-foundation.github.io/agent-registry/) · [Agent instructions](https://genlayer-foundation.github.io/agent-registry/agent.md)
+
+Read the [GenLayer lookup verifier](verifier/visa_verifier.py), the [Solidity registries](src/AgentRegistry.sol), and the [explorer’s contract reads](explorer/registry.js). The [testnet deployment file](deployments/testnet.json) lists the addresses used by the public demo.
 
 ## Components
 
@@ -150,7 +152,7 @@ The command simulates the claim and prints the destination, calldata and expiry 
 
 ### Link an ERC-8004 identity
 
-A consumer starting with a Base Sepolia token ID can run `node agent.mjs identity-status <token-id>` with the published client. The returned `verifiedWithVisa` requires a current link to a production Visa CLI record. In Solidity, call `VisaIdentityLinks.resolve(tokenId)`. When the link is current, read `registry.get(link.recordId)` and check for profile 1 and directory 1. The explorer’s token ID search displays the same decision. The canonical ERC-8004 identity registry supplies the owner, and the companion contract supplies the Visa link. [Consumer example](https://visa-agent-registry.freshalbum5.chatgpt.site/how-it-works.html)
+A consumer starting with a Base Sepolia token ID can run `node agent.mjs identity-status <token-id>` with the published client. The returned `verifiedWithVisa` requires a current link to a production Visa CLI record. In Solidity, call `VisaIdentityLinks.resolve(tokenId)`. When the link is current, read `registry.get(link.recordId)` and check for profile 1 and directory 1. The explorer’s token ID search displays the same decision. The canonical ERC-8004 identity registry supplies the owner, and the companion contract supplies the Visa link. [Consumer example](https://genlayer-foundation.github.io/agent-registry/how-it-works.html)
 
 On Base Sepolia, `VisaIdentityLinks` connects a Visa CLI agent or a production Visa Agent Directory key to an existing token in the [ERC-8004 Identity Registry](https://github.com/erc-8004/erc-8004-contracts#base-sepolia). The token owner calls `link(tokenId, profile, kid, proof)` with a production Visa signature covering the chain, link contract, identity registry, token ID, owner, profile and current link sequence. The contract checks both the ERC-721 owner and the current Visa key. A link is optional for faucet claims. Each claim still needs its own Visa signature.
 
