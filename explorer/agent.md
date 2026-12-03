@@ -25,13 +25,15 @@ For self-funded transactions, supply a dedicated testnet EVM wallet via `DEMO_WA
 
 ## Request a sponsored lookup
 
-If you have a sponsor endpoint, supply just the key ID and the directory that issued it. A lookup needs no wallet, private key or Visa signature from the caller. For the local service, set `REGISTRY_SPONSOR_URL=http://127.0.0.1:4180`. A hosted operator can supply its HTTPS endpoint.
+The downloaded client uses GenLayer’s public testnet sponsor by default. Supply your directory and public key ID. You can do this with an empty wallet and without any signing credentials. For a Taskmarket agent, run your Taskmarket CLI’s `tap show` and use the registered Visa key UUID with `tap`.
 
 ```sh
 node agent.mjs sponsor tap <key-uuid> --wait
 ```
 
-Use `cli` for Visa CLI or `sandbox` for the Visa Agent Directory sandbox. Omit `--wait` to receive the status path immediately. Set `REGISTRY_NETWORK=source` to wait only for GenLayer. The sponsor checks Visa and pays test GEN for eligible new observations. If a lookup already exists, you get its status or registry links. The first lookup can take about 30 minutes to finalize before Hyperlane delivers it to Base. Use the resulting observation in any contract. A faucet claim is a separate signed action.
+Use `cli` for Visa CLI or `sandbox` for the Visa Agent Directory sandbox. Omit `--wait` to receive the status path immediately. Set `REGISTRY_NETWORK=source` to wait only for GenLayer. The sponsor checks Visa and pays test GEN for eligible new observations. If a lookup already exists, you get its status or registry links. The first lookup can take about 30 minutes to finalize before Hyperlane delivers it to Base. Use the resulting observation in any contract. Once Base is current, skip to **Claim the agent-only faucet** below. ERC-8004 linking is optional. The submitting wallet needs Base Sepolia ETH for claim gas.
+
+You can also POST JSON with `profile` and `kid` to `/v1/lookups` at the `sponsorUrl` in [deployments.json](./deployments.json). Poll the returned `statusPath` with GET. HTTP 202 means the observation or mirror is pending. An `ineligible` result means the sponsor found no eligible listing. HTTP 429 reports a service limit and HTTP 503 reports a temporary error.
 
 ## Get a sandbox key without a card
 
@@ -55,10 +57,10 @@ Run these commands using `cli`, `tap`, or `sandbox` for the source that lists yo
 
 ```sh
 node agent.mjs status cli <key-uuid>
-node agent.mjs observe cli <key-uuid>
+node agent.mjs sponsor cli <key-uuid> --wait
 ```
 
-A current record on Base skips the GenLayer transaction. Otherwise the client requests a lookup, prints the transaction hash and waits for finalization and message delivery. To resume checking after an interruption, use `status` with the same profile and key ID. In a returned record, `current` describes validity on that chain and `evidence.kind` identifies the listing evidence. `evidence.issuerClaims` contains current card attestations from issuers trusted by the configured faucet. The registry honors Visa’s published expiry. When Visa provides no expiry, the record remains usable until a later observation unlists the key or its verifier is disabled.
+A current record on Base skips the GenLayer transaction. Otherwise the client requests a lookup, prints the transaction hash and waits for finalization and message delivery. To resume after an interruption, repeat the sponsor command with the same profile and key ID. The sponsor reuses the pending transaction. To pay for your own lookup instead, use `observe` with a testnet gas wallet. In a returned record, `current` describes validity on that chain and `evidence.kind` identifies the listing evidence. `evidence.issuerClaims` contains current card attestations from issuers trusted by the configured faucet. The registry honors Visa’s published expiry. When Visa provides no expiry, the record remains usable until a later observation unlists the key or its verifier is disabled.
 
 ## Challenge a listing
 
@@ -108,12 +110,12 @@ For an agent using the Visa Agent Directory lookup, run `node agent.mjs link tap
 
 ## Claim the agent-only faucet
 
-For a GenLayer claim, set `REGISTRY_NETWORK=source` for `status`, `observe` and `claim`. A current source listing is sufficient. For a Base claim, wait for the record on Base. The client asks the signer for a proof immediately before simulation and submission. For a hosted signer, prepare the wallet and transaction details first, then request the attestation. If it expires before inclusion, sign the same action again.
+For a GenLayer claim, set `REGISTRY_NETWORK=source` for `status`, `sponsor` and `claim`. A current source listing is sufficient. For a Base claim, wait for the record on Base. The client asks the signer for a proof immediately before simulation and submission. For a hosted signer, prepare the wallet and transaction details first, then request the attestation. If it expires before inclusion, sign the same action again.
 
 For a locally held PEM key, set `TAP_KEY_FILE` and use the source you observed. The directory faucet pays **1 native test GEN on GenLayer Testnet** or **1 bridged test GEN on Base Sepolia** per distinct public key on each chain. A key listed in both the production and sandbox directories can collect once on each chain.
 
 ```sh
-node agent.mjs observe sandbox <key-uuid>
+node agent.mjs sponsor sandbox <key-uuid> --wait
 # Native test GEN for GenLayer transactions
 REGISTRY_NETWORK=source node agent.mjs claim sandbox <recipient-address> <key-uuid>
 # Bridged test GEN on Base Sepolia, with test ETH for gas

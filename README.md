@@ -59,7 +59,7 @@ Read progress with `GET /v1/lookups/{profile}/{kid}`. Both responses include the
 
 A positive preliminary Visa check can still be followed by an onchain failure or unlisting. The returned transaction identifies the validators’ independent result. For those outcomes, `retryAfterSeconds` gives the remaining cooldown before the same key can spend sponsor funds again. HTTP 429 indicates a sponsorship limit, and 503 indicates a temporary upstream or sponsor error. The HTTP API pays only for registry observations. Agents continue to sign their own faucet claims and anyone can use the existing self-funded challenge command.
 
-Point the downloadable client at a sponsor with `REGISTRY_SPONSOR_URL` or the optional `sponsorUrl` field in its `deployments.json`. To run the regression tests, use `npm run test:sponsor`.
+The public client defaults to the AWS service in `deployments/testnet.json`. Its dedicated signer pays for up to 10 new lookups per UTC day at a maximum of 0.02 test GEN per transaction. The public service uses DynamoDB for the same transaction journal as the local SQLite service. See the [AWS deployment instructions](sponsor/aws/README.md). Override the client endpoint with `REGISTRY_SPONSOR_URL`. To run the regression tests, use `npm run test:sponsor`.
 
 ## Submit once
 

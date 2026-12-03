@@ -40,19 +40,21 @@ export async function sponsoredLookup(args, endpoint, print) {
       await sleep(20000);
       continue;
     }
-    const result = await response.json();
+    const result = await response.json().catch(() => ({}));
     if (!response.ok) {
       if (
-        method === "GET" &&
         flag === "--wait" &&
-        [429, 503].includes(response.status) &&
+        [429, 500, 502, 503, 504].includes(response.status) &&
+        (result.retryAfterSeconds || 0) <= 60 &&
         Date.now() < deadline
       ) {
-        await sleep(20000);
+        console.error("Sponsor temporarily unavailable. Retrying", method, status);
+        await sleep(1000 * Math.max(20, result.retryAfterSeconds || 0));
         continue;
       }
-      throw Error(result.error || "Sponsor HTTP " + response.status);
+      throw Error(result.error || result.message || "Sponsor HTTP " + response.status);
     }
+    if (!result.state || !result.source || !result.base) throw Error("Unexpected sponsor response.");
     if (
       flag !== "--wait" ||
       (network === "source" && result.source.current) ||

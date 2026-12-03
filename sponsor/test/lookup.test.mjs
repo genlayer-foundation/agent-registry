@@ -5,7 +5,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash, generateKeyPairSync } from "node:crypto";
-import { createSponsor, openLedger } from "../service.mjs";
+import { createSponsor } from "../service.mjs";
+import { openLedger } from "../sqlite.mjs";
 import { eligible, preflight, validateKey } from "../preflight.mjs";
 import { lookupServer } from "../http.mjs";
 import { sponsoredLookup } from "../../examples/sponsored-lookup.mjs";
@@ -35,7 +36,7 @@ function fixture(t) {
     outcome: async () => ({ outcome: state.outcome, consensus: state.outcome ? "FINALIZED" : "ACCEPTED" }),
     async submit(profile, id, journal) {
       state.approvals++;
-      journal("signed-" + id, "envelope-" + state.approvals, state.fee);
+      await journal("signed-" + id, "envelope-" + state.approvals, state.fee);
       state.paid++;
       if (state.failAfterSign) throw Error("RPC timeout after signing");
       return "consensus-" + id;
@@ -49,7 +50,7 @@ function fixture(t) {
     db?.close();
     db = openLedger(path, "test");
     service = createSponsor({
-      db,
+      ledger: db,
       chain,
       dailyLimit: 1,
       maxFee: 10n,

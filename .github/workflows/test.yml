@@ -34,6 +34,7 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npm run test:sponsor
+      - run: sh sponsor/aws/package.sh "$RUNNER_TEMP/registry-sponsor"
       - run: forge build && npm run build:explorer
       - run: npm run test:demo
         env:

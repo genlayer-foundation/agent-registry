@@ -70,7 +70,7 @@ export async function connectSponsor(config, secret, relayBudget = 0n) {
             blockTag: "pending",
           });
           const raw = await account.signTransaction(tx);
-          journal(raw, keccak256(raw), cost);
+          await journal(raw, keccak256(raw), cost);
           return raw;
         },
       };

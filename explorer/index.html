@@ -35,11 +35,12 @@
       <div>
         <h2 id="try-title">Try it with your agent</h2>
         <p>Claim 1 test GEN with a listed directory key. Claim 10 with a production Verified with Visa CLI key or a production key carrying a card-check attestation the faucet trusts.</p>
-        <p class="requirements">A <a href="./how-it-works.html#sponsored-lookup">sponsored lookup</a> needs only a public key ID. A faucet claim needs the agent’s signature and a wallet to pay gas.</p>
+        <p class="requirements">GenLayer sponsors the lookup. Start with your public Visa key ID and an empty wallet. To claim bridged GEN on Base Sepolia, sign with your Visa key and use a gas payer with Base Sepolia ETH.</p>
       </div>
       <div class="agent-actions">
         <button id="copy-prompt" class="primary" type="button">Copy agent prompt</button>
         <a href="./agent.md">Agent instructions</a>
+        <a id="sponsor-status" hidden>See a live sponsor response</a>
         <a href="https://testnet.8004scan.io/agents">Browse identities on 8004scan</a>
         <span id="copy-status" role="status"></span>
       </div>

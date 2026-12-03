@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { parseEther } from "viem";
 import { connectSponsor } from "./chain.mjs";
-import { createSponsor, openLedger } from "./service.mjs";
+import { createSponsor } from "./service.mjs";
+import { openLedger } from "./sqlite.mjs";
 import { lookupServer } from "./http.mjs";
 import { preflight } from "./preflight.mjs";
 
@@ -24,7 +25,7 @@ if (
 const secret = (await readFile(process.env.SPONSOR_KEY_FILE, "utf8")).trim();
 const chain = await connectSponsor(config, secret, relayBudget);
 const db = openLedger(process.env.SPONSOR_DB, chain.identity);
-const service = createSponsor({ db, chain, checkVisa: preflight, dailyLimit, maxFee });
+const service = createSponsor({ ledger: db, chain, checkVisa: preflight, dailyLimit, maxFee });
 let recovering = false;
 async function recover() {
   if (recovering) return;

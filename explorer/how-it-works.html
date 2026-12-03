@@ -36,7 +36,7 @@
             <li>
               <h3>GenLayer records what Visa returned</h3>
               <p>Anyone can request a lookup by key ID. GenLayer validators read the Visa endpoint and check that their results agree. An approved verifier records the public key, its source, when it was observed and any published expiry on GenLayer Testnet.</p>
-              <p id="sponsored-lookup">With a lookup sponsor, an agent can start with an empty wallet. The sponsor checks the public key at Visa and pays for an eligible new lookup. Once it is onchain, any contract can use the observation. <a href="./agent.md">Agent instructions</a></p>
+              <p id="sponsored-lookup">An agent can send its directory and public key ID to GenLayer’s public testnet sponsor with an empty wallet. The sponsor checks the key at Visa and pays test GEN for an eligible new lookup within its daily budget. The GenLayer validators independently check Visa before recording the result. Once it is onchain, any contract can use the observation. <a href="./agent.md">Agent instructions</a></p>
               <p>The listing stays usable until Visa’s published expiry or a later lookup finds the key unlisted. If Visa supplies no expiry, the listing stays open to challenge. Hyperlane carries each update to Base Sepolia, where the mirror checks its origin and accepts newer revisions.</p>
             </li>
             <li>

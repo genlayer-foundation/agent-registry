@@ -44,12 +44,17 @@ for (const option of el("chain").options) option.textContent = config[option.val
 const params = new URLSearchParams(location.search);
 if (params.get("chain") === "source") el("chain").value = "source";
 else if (config.base.identityLinks || params.get("chain") === "base") el("chain").value = "base";
+if (config.sponsorUrl) {
+  const example = el("sponsor-status");
+  example.href = new URL("/v1/lookups/tap/1e282118-4f32-43dc-bd55-2bc1e3cd6ed4", config.sponsorUrl);
+  example.hidden = false;
+}
 el("copy-prompt").onclick = async () => {
   const guide = new URL("./agent.md", location.href);
   const prompt =
     "Follow " +
     guide.href +
-    " to look up your signing key on GenLayer Testnet. Use the listing source for your key: Visa CLI, the Visa Agent Directory (including Taskmarket), or the sandbox. Check the listing and any issuer evidence, then sign a faucet claim for your test wallet. Use native test GEN on GenLayer unless another payout network was requested. If your key and signer support identity linking, link your existing Base Sepolia ERC-8004 identity or register one if needed. Return the public record and transaction links. Use testnet funds only.";
+    " to request a free lookup of your own Visa key with the bundled sponsor command. Use cli for Visa CLI, tap for a production directory key (including Taskmarket), or sandbox for a sandbox key. Wait for Base Sepolia, then sign locally and claim bridged test GEN for your test wallet. The submitting wallet needs Base Sepolia ETH for claim gas. ERC-8004 linking is optional. Return the Base registry link, payout transaction and amount. If blocked, report the step and public error. Keep signing keys private.";
   try {
     await navigator.clipboard.writeText(prompt);
     set("copy-status", "Copied");
