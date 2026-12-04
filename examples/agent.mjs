@@ -21,7 +21,8 @@ import { baseSepolia } from "viem/chains";
 import { privateKeyToAccount } from "viem/accounts";
 import { attest, claimArgs, claimRequest, identityRequest, visaProof } from "./faucet/proof.mjs";
 import { keyAttestation } from "./tap-sign.mjs";
-import { sponsoredLookup } from "./sponsored-lookup.mjs";
+import { trialEvidence, trialRequest } from "./trial.mjs";
+import { sponsorEndpoint, sponsoredLookup } from "./sponsored-lookup.mjs";
 import { finalizedLookup, lookupReceipt, observe, reflectsLookup, temporaryRpcError } from "./observe.mjs";
 import { clientFor, connect, identityAbi, keyId, linksAbi, parseTokenId, verifiedWithVisa } from "../explorer/registry.js";
 
@@ -39,6 +40,9 @@ const help = `Onchain Registry for Visa Agents · testnets only · Node 22+
                                        Prepare calldata for the token owner's wallet
   issuer-status <issuer> <key-uuid> [claim-type hash]    Read issuer evidence and faucet trust
   claim-issuer <issuer> <recipient> <key-uuid> [attestation.json]    Claim the card tier with an issuer attestation
+  trial-proof <task-id> <worker-address> <key-uuid>   Prove control of a production TAP key for a Taskmarket job
+  relay-claim [tap|sandbox] <recipient> [<key-uuid>] [attestation.json]   Sponsor pays Base gas
+  relay-claim-issuer <issuer> <recipient> <key-uuid> [attestation.json]
   claim-request <recipient>            Print the Visa CLI faucet signing request
   claim <recipient> [attestation.json]
   claim-request <tap|sandbox> <recipient>
@@ -185,6 +189,18 @@ async function main() {
       source === 3,
     );
   }
+  if (cmd === "trial-proof") {
+    const [job, worker, id] = args;
+    const kid = uuid(id);
+    const { request, body } = trialRequest(job, worker);
+    const proof = trialEvidence(job, worker, await signature(request, kid, args[3], 2, body));
+    if (proof.kid !== kid) throw Error("Another key signed the job proof.");
+    const url = sponsorEndpoint(process.env.REGISTRY_SPONSOR_URL || c.sponsorUrl, "v1/trials/" + proof.encoded);
+    const verified = await fetch(url, {redirect: "error", signal: AbortSignal.timeout(30000)});
+    const result = await verified.json();
+    if (!verified.ok || result.verified !== true) throw Error(result.error || "Verification unavailable.");
+    return print({ proofUrl: url.href, ...result });
+  }
   if (lookup) {
     const kid = profile === 1 && /^[A-Za-z0-9_-]{43}$/.test(args[1] || "") ? args[1] : uuid(args[1]),
       id = keyId(profile, kid);
@@ -302,8 +318,10 @@ async function main() {
       explorer: externalLink(tokenId),
     });
   }
-  if (["claim", "claim-request", "claim-issuer"].includes(cmd)) {
-    const issuer = cmd === "claim-issuer" ? getAddress(args[0]) : null;
+  const relay = cmd === "relay-claim" || cmd === "relay-claim-issuer";
+  if (relay && name !== "base") throw Error("Claim sponsorship is available on Base Sepolia.");
+  if (relay || ["claim", "claim-request", "claim-issuer"].includes(cmd)) {
+    const issuer = cmd.endsWith("-issuer") ? getAddress(args[0]) : null;
     const directory = profile === 2 || profile === 3;
     const signingProfile = issuer ? 2 : profile || 1;
     const recipient = getAddress(args[profile || issuer ? 1 : 0]);
@@ -329,7 +347,7 @@ async function main() {
       "function claimed(bytes32) view returns (bool)",
       "event Claimed(bytes32 indexed agentHash,address indexed recipient,bytes32 indexed recordId,uint256 amount)",
     ]);
-    credential();
+    if (!relay) credential();
     const tokenAbi = parseAbi([
       "function payoutToken() view returns (address)",
       "function balanceOf(address) view returns (uint256)",
@@ -372,7 +390,19 @@ async function main() {
     const params = claimArgs(req, recipient, response);
     if ((directory || issuer) && params[0] !== kid)
       throw Error("Different directory key signed the request.");
-    const receipt = await submit({
+    let receipt;
+    if (relay) {
+      const url = sponsorEndpoint(process.env.REGISTRY_SPONSOR_URL || c.sponsorUrl, "v1/claims");
+      const payload = { profile: issuer ? "issuer" : directory ? args[0] : "cli", recipient, attestation: response };
+      if (issuer) payload.issuer = issuer;
+      const res = await fetch(url, {method: "POST", redirect: "error", signal: AbortSignal.timeout(30000),
+        headers: { "content-type": "application/json" }, body: JSON.stringify(payload)});
+      const result = await res.json();
+      if (!res.ok || !/^0x[0-9a-f]{64}$/.test(result.transaction)) throw Error(result.error || "Unexpected claim sponsor response.");
+      console.error("Sponsored Base claim", result.transaction);
+      receipt = await client.waitForTransactionReceipt({ hash: result.transaction });
+      if (receipt.status !== "success") throw Error("Sponsored claim reverted: " + result.transaction);
+    } else receipt = await submit({
       address,
       abi,
       functionName: issuer ? "claimWithIssuer" : "claim",

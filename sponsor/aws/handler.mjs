@@ -7,12 +7,19 @@ import { preflight } from "../preflight.mjs";
 import { createSponsor } from "../service.mjs";
 import { dynamoLedger } from "./dynamo.mjs";
 
-async function connect() {
+import { baseChain, baseClaims } from "../base-claims.mjs";
+import { checkTrial } from "../trial.mjs";
+
+async function secret() {
   const { SecretString } = await new SecretsManagerClient({}).send(
     new GetSecretValueCommand({ SecretId: process.env.SIGNER_SECRET }),
   );
   if (!/^[a-f0-9]{64}$/.test(SecretString)) throw Error("Unexpected sponsor signer format.");
-  const chain = await connectSponsor(config, "0x" + SecretString);
+  return "0x" + SecretString;
+}
+
+async function connect() {
+  const chain = await connectSponsor(config, await secret());
   const ledger = dynamoLedger(process.env.LEDGER_TABLE, chain.identity);
   const service = createSponsor({
     ledger,
@@ -24,21 +31,26 @@ async function connect() {
   return { service, address: chain.identity.split("/")[0] };
 }
 
-let connected;
-function runtime() {
-  return (connected ??= connect().catch((error) => {
-    connected = undefined;
-    throw error;
-  }));
+function cached(connect) {
+  let value;
+  return () =>
+    (value ??= connect().catch((error) => {
+      value = undefined;
+      throw error;
+    }));
 }
+const runtime = cached(connect);
+const claims = cached(async () => {
+  const chain = baseChain(config, await secret());
+  return baseClaims(config, chain, dynamoLedger(process.env.LEDGER_TABLE, chain.identity));
+});
 
 export async function handler(event) {
   // Operator and scheduled invocations are separate from API Gateway's HTTP event.
   if (!event.requestContext?.http) {
-    const { service, address } = await runtime();
-    if (event.operation === "address") return { address };
+    if (event.operation === "address") return { address: (await runtime()).address };
     if (event.operation === "recover") {
-      await service.recover();
+      await Promise.all([runtime().then((r) => r.service.recover()), claims().then((r) => r.recover())]);
       return;
     }
     throw Error("Unknown invocation.");
@@ -50,5 +62,7 @@ export async function handler(event) {
     event.rawPath,
     event.headers || {},
     [body],
+    claims,
+    (encoded) => checkTrial(config.base, encoded),
   );
 }

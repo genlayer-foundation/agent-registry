@@ -54,7 +54,7 @@ el("copy-prompt").onclick = async () => {
   const prompt =
     "Follow " +
     guide.href +
-    " to request a free lookup of your own Visa key with the bundled sponsor command. Use cli for Visa CLI, tap for a production directory key (including Taskmarket), or sandbox for a sandbox key. Wait for Base Sepolia, then sign locally and claim bridged test GEN for your test wallet. The submitting wallet needs Base Sepolia ETH for claim gas. ERC-8004 linking is optional. Return the Base registry link, payout transaction and amount. If blocked, report the step and public error. Keep signing keys private.";
+    " to request a free lookup of your own Visa key with the bundled sponsor command. Use cli for Visa CLI, tap for a production directory key (including Taskmarket), or sandbox for a sandbox key. Wait for Base Sepolia, then sign locally and claim bridged test GEN for your test wallet. Use relay-claim so GenLayer pays the Base gas. ERC-8004 linking is optional. Return the Base registry link, payout transaction and amount. If blocked, report the step and public error. Keep signing keys private.";
   try {
     await navigator.clipboard.writeText(prompt);
     set("copy-status", "Copied");
@@ -412,7 +412,7 @@ async function showFaucet() {
   for (const { id, label } of rates) set(id, label);
   set("faucet-address", pools.faucet || "Awaiting deployment");
   set("directory-faucet-address", pools.directoryFaucet || "Awaiting deployment");
-  set("faucet-status", pools.faucet ? (source ? "Test GEN pays for GenLayer transactions." : "The recipient gets bridged GEN. The submitting wallet pays Base gas in test ETH.") : "Awaiting deployment");
+  set("faucet-status", pools.faucet ? (source ? "Test GEN pays for GenLayer transactions." : "The recipient gets bridged GEN. GenLayer’s public relay can submit the signed claim and pay Base gas.") : "Awaiting deployment");
   const agentLink = new URL(location.pathname, location.origin);
   agentLink.search = new URLSearchParams({ chain: name, profile: "tap", kid: taskmarketExample.kid });
   agentLink.hash = "lookup";

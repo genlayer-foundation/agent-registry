@@ -29,7 +29,7 @@ export function identityRequest(chain, tokenId, owner, sequence, profile = 1) {
   );
 }
 
-function signedRequest(url, payload) {
+export function signedRequest(url, payload) {
   const body = JSON.stringify(payload);
   return {
     url,

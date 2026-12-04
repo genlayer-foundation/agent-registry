@@ -91,6 +91,18 @@ Resources:
       ApiId: !Ref Api
       RouteKey: 'GET /v1/lookups/{profile}/{kid}'
       Target: !Sub 'integrations/${Integration}'
+  RequestClaim:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref Api
+      RouteKey: 'POST /v1/claims'
+      Target: !Sub 'integrations/${Integration}'
+  VerifyTrial:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref Api
+      RouteKey: 'GET /v1/trials/{proof}'
+      Target: !Sub 'integrations/${Integration}'
   Stage:
     Type: AWS::ApiGatewayV2::Stage
     Properties:
@@ -104,7 +116,7 @@ Resources:
       FunctionName: !Ref Sponsor
       Action: lambda:InvokeFunction
       Principal: apigateway.amazonaws.com
-      SourceArn: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/*/v1/lookups*'
+      SourceArn: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/*/v1/*'
   Recovery:
     Type: AWS::Events::Rule
     Properties:

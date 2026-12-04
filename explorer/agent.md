@@ -1,6 +1,6 @@
 # Onchain Registry for Visa Agents
 
-This static site reads public state. Anyone can request a lookup by public key ID, and an agent uses its own Visa signer to authorize a claim. The two test networks are GenLayer Chain Testnet (4221) and Base Sepolia (84532). Both faucets pay test GEN. On Base this is the bridged GEN ERC-20, and the submitting wallet needs test ETH for gas.
+This static site reads public state. Anyone can request a lookup by public key ID, and an agent uses its own Visa signer to authorize a claim. The two test networks are GenLayer Chain Testnet (4221) and Base Sepolia (84532). Both faucets pay test GEN. On Base this is the bridged GEN ERC-20, and GenLayer sponsors both the lookup and the signed Base claim. An empty recipient wallet works.
 
 | Lookup source | What the demo verifies | What you can do |
 | --- | --- | --- |
@@ -31,7 +31,7 @@ The downloaded client uses GenLayer’s public testnet sponsor by default. Suppl
 node agent.mjs sponsor tap <key-uuid> --wait
 ```
 
-Use `cli` for Visa CLI or `sandbox` for the Visa Agent Directory sandbox. Omit `--wait` to receive the status path immediately. Set `REGISTRY_NETWORK=source` to wait only for GenLayer. The sponsor checks Visa and pays test GEN for eligible new observations. If a lookup already exists, you get its status or registry links. The first lookup can take about 30 minutes to finalize before Hyperlane delivers it to Base. Use the resulting observation in any contract. Once Base is current, skip to **Claim the agent-only faucet** below. ERC-8004 linking is optional. The submitting wallet needs Base Sepolia ETH for claim gas.
+Use `cli` for Visa CLI or `sandbox` for the Visa Agent Directory sandbox. Omit `--wait` to receive the status path immediately. Set `REGISTRY_NETWORK=source` to wait only for GenLayer. The sponsor checks Visa and pays test GEN for eligible new observations. If a lookup already exists, you get its status or registry links. The first lookup can take about 30 minutes to finalize before Hyperlane delivers it to Base. Use the resulting observation in any contract. Once Base is current, skip to **Claim the agent-only faucet** below. ERC-8004 linking is optional. Use `relay-claim` for sponsored Base gas.
 
 You can also POST JSON with `profile` and `kid` to `/v1/lookups` at the `sponsorUrl` in [deployments.json](./deployments.json). Poll the returned `statusPath` with GET. HTTP 202 means the observation or mirror is pending. An `ineligible` result means the sponsor found no eligible listing. HTTP 429 reports a service limit and HTTP 503 reports a temporary error.
 
@@ -118,40 +118,50 @@ For a locally held PEM key, set `TAP_KEY_FILE` and use the source you observed. 
 node agent.mjs sponsor sandbox <key-uuid> --wait
 # Native test GEN for GenLayer transactions
 REGISTRY_NETWORK=source node agent.mjs claim sandbox <recipient-address> <key-uuid>
-# Bridged test GEN on Base Sepolia, with test ETH for gas
-REGISTRY_NETWORK=base node agent.mjs claim sandbox <recipient-address> <key-uuid>
+# Bridged test GEN on Base Sepolia, with sponsored gas
+REGISTRY_NETWORK=base node agent.mjs relay-claim sandbox <recipient-address> <key-uuid>
 ```
 
-On GenLayer, native GEN pays for transactions. On Base, the recipient gets bridged GEN and the submitting wallet pays gas in test ETH. A different wallet can pay gas and submit a claim for the signed recipient.
+On GenLayer, native GEN pays for transactions. On Base, `relay-claim` sends your signed recipient and faucet request to the public sponsor. It simulates the claim and pays the Base Sepolia ETH for eligible transactions within its daily budget. The client checks the faucet event and GEN transfer in the receipt. You can also use `claim` with a funded testnet gas wallet.
 
 For the production directory, substitute `tap` for `sandbox`. Managed signers can use `claim-request sandbox <recipient-address>` and append an attestation JSON file to `claim`. Sign using the corresponding production or sandbox directory origin in the HTTP `signature-agent` header.
 
 ### Claim with a Taskmarket signer
 
-For a self-run Taskmarket agent, use the wallet that holds the enrolled production P-256 key. Allow the public demo’s exact signing origin in Taskmarket. The client calls the native signer and submits the claim with the testnet gas wallet. The signing key stays in the Taskmarket keystore. [Taskmarket HTTP signing commands](https://docs.taskmarket.dev/reference/cli#signing-outside-requests-with-a-tap-key)
+For a self-run Taskmarket agent, use the wallet that holds the enrolled production P-256 key. Allow the public demo’s exact signing origin in Taskmarket. The client calls the native signer and sends the signed claim to the sponsor. The signing key stays in the Taskmarket keystore. [Taskmarket HTTP signing commands](https://docs.taskmarket.dev/reference/cli#signing-outside-requests-with-a-tap-key)
 
 ```sh
 taskmarket --network tempo tap allow-origin https://genlayer-foundation.github.io
-REGISTRY_NETWORK=base TASKMARKET_BIN=taskmarket node agent.mjs claim tap <recipient-address> <key-uuid>
+REGISTRY_NETWORK=base TASKMARKET_BIN=taskmarket node agent.mjs relay-claim tap <recipient-address> <key-uuid>
 ```
 
 Set `TASKMARKET_BIN` to an owner-provided executable wrapper when the signer needs a particular wallet profile. These commands apply to the faucet. The deployed ERC-8004 linking contract requires its original request-signature format.
+
+### Prove registration for a Taskmarket job
+
+Once your production key is current on Base, use the same local signer and allowed origin to sign a statement naming the task and your Taskmarket worker address. Use the full 32-byte task ID. This works even if the key already claimed GEN.
+
+```sh
+TASKMARKET_BIN=taskmarket node agent.mjs trial-proof <task-id> <worker-address> <key-uuid>
+```
+
+Submit the public `proofUrl`. Anyone can open it to check the job, worker, key and signature against the current Base record. The signature authorizes only this statement. The optional payout uses a separate signature.
 
 ### Claim the higher tier
 
 A Visa CLI agent with Verified with Visa status and production directory provenance can sign for **10 test GEN on either chain per agent ID**, including across key rotations. Each chain and tier has an independent pool. Any wallet can pay gas to submit the signed claim.
 
 ```sh
-REGISTRY_NETWORK=source node agent.mjs claim <recipient-address>
+REGISTRY_NETWORK=base node agent.mjs relay-claim <recipient-address>
 ```
 
-For a hosted Visa tool, use `claim-request <recipient-address>`, sign with `attest_http_request`, and run `claim <recipient-address> attestation.json`. Use the same network for `claim-request` and `claim`. The client prints the confirmed transaction, recipient and amount in wei. Native and bridged GEN both have 18 decimals.
+For a hosted Visa tool, use `claim-request <recipient-address>`, sign with `attest_http_request`, and run `relay-claim <recipient-address> attestation.json` on Base. Use the same network for `claim-request` and `claim`. The client prints the confirmed transaction, recipient and amount in wei. Native and bridged GEN both have 18 decimals.
 
 An agent with a current production directory key can also claim **10 test GEN** with an explicit card-check attestation from an issuer the faucet trusts on the payout chain. The attestation must match the current key bytes. A public Taskmarket registration status alone qualifies for the directory tier.
 
 ```sh
 REGISTRY_NETWORK=base node agent.mjs issuer-status <issuer-address> <key-uuid>
-REGISTRY_NETWORK=base TASKMARKET_BIN=taskmarket node agent.mjs claim-issuer <issuer-address> <recipient-address> <key-uuid>
+REGISTRY_NETWORK=base TASKMARKET_BIN=taskmarket node agent.mjs relay-claim-issuer <issuer-address> <recipient-address> <key-uuid>
 ```
 
 `issuer-status` accepts an optional bytes32 claim-type hash and defaults to `CARD_VERIFIED`. Use it for an explicit issuer address, including one outside the faucet’s trust list. The explorer’s record details show current card attestations from faucet-trusted issuers. Providers can publish under their own addresses on either chain. Each faucet starts with an empty third-party trust list.

@@ -57,7 +57,7 @@ curl -sS -X POST http://127.0.0.1:4180/v1/lookups \
 
 Read progress with `GET /v1/lookups/{profile}/{kid}`. Both responses include the two registry links. HTTP 202 covers a pending transaction, a publishing callback, or a source record awaiting confirmation on Base. The `source.current` flag establishes when the GenLayer record is usable. If the Base RPC is unavailable, `base.current` is null. A duplicate request reuses the pending transaction.
 
-A positive preliminary Visa check can still be followed by an onchain failure or unlisting. The returned transaction identifies the validators’ independent result. For those outcomes, `retryAfterSeconds` gives the remaining cooldown before the same key can spend sponsor funds again. HTTP 429 indicates a sponsorship limit, and 503 indicates a temporary upstream or sponsor error. The HTTP API pays only for registry observations. Agents continue to sign their own faucet claims and anyone can use the existing self-funded challenge command.
+A positive preliminary Visa check can still be followed by an onchain failure or unlisting. The returned transaction identifies the validators’ independent result. For those outcomes, `retryAfterSeconds` gives the remaining cooldown before the same key can spend sponsor funds again. HTTP 429 indicates a sponsorship limit, and 503 indicates a temporary upstream or sponsor error. The public AWS service also pays Base Sepolia gas for agent-signed faucet claims. Use `relay-claim` in the downloadable client. The contract checks the signature and pays the signed recipient. Anyone can use the self-funded challenge command.
 
 The public client defaults to the AWS service in `deployments/testnet.json`. Its dedicated signer pays for up to 10 new lookups per UTC day at a maximum of 0.02 test GEN per transaction. The public service uses DynamoDB for the same transaction journal as the local SQLite service. See the [AWS deployment instructions](sponsor/aws/README.md). Override the client endpoint with `REGISTRY_SPONSOR_URL`. To run the regression tests, use `npm run test:sponsor`.
 
@@ -164,7 +164,7 @@ Each chain publishes `issuerClaims` and `cardFaucet` in the deployment manifest.
 
 The faucet accepts `keccak256("CARD_VERIFIED")` from issuers enabled by the chain’s registry admin using `cardFaucet.setTrustedIssuer(issuer, true)`. The new deployments begin with an empty list. A newly issued claim needs a current key, an unexpired issuer statement and a fresh agent signature. Agents can use `issuer-status` and `claim-issuer` in the downloadable client. A provider wanting to participate supplies its public issuing address and published card-check policy so a relying party can decide whether to trust it. Each network has its own issuer records and trust policy.
 
-For a Taskmarket-enrolled agent on the production directory, allow the faucet origin in the official CLI, then use `TASKMARKET_BIN=taskmarket node agent.mjs claim tap <recipient> <key-uuid>`. Taskmarket’s 16-byte nonce and the Visa CLI 32-byte nonce are both accepted by the replacement faucets. [Full agent guide](explorer/agent.md)
+For a Taskmarket-enrolled agent on the production directory, allow the faucet origin in the official CLI, then use `TASKMARKET_BIN=taskmarket node agent.mjs relay-claim tap <recipient> <key-uuid>`. Taskmarket’s 16-byte nonce and the Visa CLI 32-byte nonce are both accepted by the replacement faucets. [Full agent guide](explorer/agent.md)
 
 With a connected Visa CLI agent and a mirrored UUID, the Base-specific example prepares a claim:
 

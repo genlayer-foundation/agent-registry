@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import { createHash, createPublicKey, generateKeyPairSync, sign } from "node:crypto";
+import { promisify } from "node:util";
+import { baseChain, baseClaims } from "../sponsor/base-claims.mjs";
+import { openLedger } from "../sponsor/sqlite.mjs";
+import { lookupServer } from "../sponsor/http.mjs";
+import { checkTrial } from "../sponsor/trial.mjs";
 import { once } from "node:events";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
@@ -491,8 +496,33 @@ try {
     assert.equal(issuerPayout.amountWei, String(drip));
     await b.send(b.c.issuerClaims, issuerClaims, "revoke", [productionKey, cardVerifiedType], issuer);
     assert.equal(invoke("identity-status", id).eligibleForCardTier, false);
-    const sandboxPayout = invoke("claim", "sandbox", recipient, tapKid);
-    assert.equal(sandboxPayout.amountWei, String(small));
+    // A standalone worker starts with zero ETH and only its Visa signer. Exercise the real relay and faucet.
+    if (!forkBase) {
+      // Provide the OP gas oracle's getL1Fee result on the isolated chain.
+      await b.reader.request({method: "anvil_setCode", params: ["0x420000000000000000000000000000000000000F", "0x600160005260206000f3"]});
+    }
+    const empty = privateKeyToAccount(generatePrivateKey()).address;
+    const config = { base: b.c, faucet: f, directoryFaucet: directoryPool };
+    const sponsor = baseChain(config, walletKey, parseEther("0.02"));
+    const ledger = openLedger(":memory:", sponsor.identity);
+    const server = lookupServer(null, baseClaims(config, sponsor, ledger), encoded => checkTrial(b.c, encoded));
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    try {
+      const url = "http://127.0.0.1:" + server.address().port;
+      const run = async (...args) => JSON.parse((await promisify(execFile)(process.execPath, [runner, ...args], {
+        cwd: tmp, env: {...process.env, DEMO_WALLET_KEY: "", REGISTRY_NETWORK: "base", REGISTRY_SPONSOR_URL: url, TAP_KEY_FILE: signingFile},
+      })).stdout);
+      const trial = await run("trial-proof", "0x" + "12".repeat(32), empty, tapKid);
+      assert.equal(trial.verified, true);
+      assert.equal(trial.worker, empty);
+      assert.equal(await b.reader.getBalance({address: empty}), 0n);
+      const sandboxPayout = await run("relay-claim", "sandbox", empty, tapKid);
+      assert.equal(sandboxPayout.amountWei, String(small));
+      assert.equal((await b.reader.getTransaction({hash: sandboxPayout.transaction})).from.toLowerCase(), account.address.toLowerCase());
+      assert.equal(await b.reader.getBalance({address: empty}), 0n);
+      await assert.rejects(run("relay-claim", "sandbox", empty, tapKid), /already claimed/);
+    } finally { await new Promise(done => server.close(done)); ledger.close(); }
     const nativePayout = invokeOn("source", "claim", "sandbox", recipient, tapKid);
     assert.equal(nativePayout.amountWei, String(parseEther("1")));
     assert.equal(nativePayout.chainId, 4221);

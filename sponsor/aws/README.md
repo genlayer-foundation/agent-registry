@@ -1,6 +1,6 @@
 # Public testnet lookup sponsor
 
-The HTTP API accepts public Visa key IDs and returns registry links. AWS Secrets Manager generates the dedicated testnet signer during stack creation. Lambda uses it to pay for eligible observations on GenLayer Testnet. The journal and spending counters live in DynamoDB. A five-minute recovery invocation can rebroadcast the exact journaled transaction if a submission was interrupted. API Gateway exposes only the lookup and status routes.
+The HTTP API accepts public Visa key IDs and returns registry links. AWS Secrets Manager generates the dedicated testnet signer during stack creation. Lambda uses it to pay for eligible observations on GenLayer Testnet. The journal and spending counters live in DynamoDB. A five-minute recovery invocation can rebroadcast the exact journaled transaction if a submission was interrupted. API Gateway also accepts locally signed Base faucet claims at `POST /v1/claims` and verifies job-specific TAP signatures with the read-only `GET /v1/trials/{proof}` route.
 
 ## Deploy or update
 
@@ -26,7 +26,7 @@ aws cloudformation describe-stacks --stack-name agent-registry-sponsor-testnet \
   --query 'Stacks[0].Outputs[?OutputKey==`Endpoint`].OutputValue | [0]' --output text
 ```
 
-Fund the returned address with native GenLayer **testnet** GEN. Use the HTTPS endpoint as `sponsorUrl` in the public deployment manifest. A GET for a known key checks both registries without requesting a new observation. Inspect Lambda’s CloudWatch log group for upstream errors. Up to six concurrent requests can check the registries. Before releasing any signed transaction for broadcast, DynamoDB atomically records its nonce, key and budget reservation. The service caps new transactions at ten per UTC day and 0.02 test GEN per transaction. The cap applies to onchain transactions. AWS meters the API and infrastructure separately.
+Fund the returned address with native GenLayer **testnet** GEN for lookups and Base Sepolia ETH for claims. Use the HTTPS endpoint as `sponsorUrl` in the public deployment manifest. A GET for a known key checks both registries without requesting a new observation. Inspect Lambda’s CloudWatch log group for upstream errors. Up to six concurrent requests can check the registries. Before releasing any signed transaction for broadcast, DynamoDB atomically records its nonce, key and budget reservation. The service caps new transactions at ten per UTC day and 0.02 test GEN per transaction. Base uses its own nonce journal and daily limit of ten claims. The relay simulates a zero-value call to a configured faucet and budgets up to 0.00005 test ETH per transaction using the execution fee ceiling and twice the estimated L1 data fee. The actual L1 fee depends on inclusion. AWS meters the API and infrastructure separately.
 
 For rollback, redeploy the stack with a previous artifact key from the private bucket. The stack retains the signer and ledger on deletion or replacement. Keep those resources together when restoring service.
 

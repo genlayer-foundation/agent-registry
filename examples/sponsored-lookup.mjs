@@ -6,18 +6,7 @@ export async function sponsoredLookup(args, endpoint, print) {
   if (!["source", "base"].includes(network)) throw Error("Choose source or base for REGISTRY_NETWORK.");
   if (!["cli", "tap", "sandbox"].includes(profile) || !kid || args.length > 3 || (flag && flag !== "--wait"))
     throw Error("Use sponsor <cli|tap|sandbox> <key-id> [--wait].");
-  if (!endpoint) throw Error("Set REGISTRY_SPONSOR_URL to your lookup sponsor's HTTP endpoint.");
-  const origin = new URL(endpoint);
-  if (
-    origin.username ||
-    origin.password ||
-    origin.search ||
-    origin.hash ||
-    (origin.protocol !== "https:" &&
-      !(origin.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname)))
-  )
-    throw Error("Use an HTTPS sponsor endpoint or a loopback HTTP address.");
-  const url = new URL("v1/lookups", origin.href.replace(/\/?$/, "/"));
+  const url = sponsorEndpoint(endpoint, "v1/lookups");
   const status = url.href + "/" + encodeURIComponent(profile) + "/" + encodeURIComponent(kid);
   const deadline = Date.now() + 2 * 60 * 60 * 1000;
   let method = "POST",
@@ -73,4 +62,19 @@ export async function sponsoredLookup(args, endpoint, print) {
     method = "GET";
     await sleep(20000);
   }
+}
+
+export function sponsorEndpoint(endpoint, path) {
+  if (!endpoint) throw Error("Set REGISTRY_SPONSOR_URL to your lookup sponsor's HTTP endpoint.");
+  const origin = new URL(endpoint);
+  if (
+    origin.username ||
+    origin.password ||
+    origin.search ||
+    origin.hash ||
+    (origin.protocol !== "https:" &&
+      !(origin.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname)))
+  )
+    throw Error("Use an HTTPS sponsor endpoint or a loopback HTTP address.");
+  return new URL(path, origin.href.replace(/\/?$/, "/"));
 }
