@@ -59,7 +59,7 @@ Resources:
     Properties:
       FunctionName: !Ref AWS::StackName
       Code: {S3Bucket: !Ref CodeBucket, S3Key: !Ref CodeKey}
-      Runtime: nodejs22.x
+      Runtime: nodejs24.x
       Architectures: [arm64]
       Handler: index.handler
       Role: !GetAtt ExecutionRole.Arn
